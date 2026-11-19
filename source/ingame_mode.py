@@ -25,6 +25,12 @@ from window_modes import StatusMode, UpgradeMode
 
 
 CAMERA_ZOOM = 1.15
+# 보스2 맵은 경기장이 넓어서 맵(카메라)과 캐릭터 배율을 따로 둔다.
+# - BOSS2_CAMERA_ZOOM: 맵·기둥·바닥 범위·보스2 기획 거리 수치 배율 (작을수록 경기장이 더 넓게 보임)
+# - BOSS2_CHARACTER_ZOOM: 플레이어(·보스2) 크기·이동 속도·충돌 반경 배율
+# 캐릭터를 맵보다 크게 두어서, 넓게 보이면서도 캐릭터가 너무 작아지지 않게 한다.
+BOSS2_CAMERA_ZOOM = 0.6      # 화면에 경기장 가로의 약 1/3이 보임
+BOSS2_CHARACTER_ZOOM = 1.0   # 보스1(1.15)의 약 87% 크기
 BOSS1_WALL_BOTTOM_RATIO = 0.20
 BOSS1_BOSS_POSITION_RATIO = 0.72
 
@@ -67,7 +73,11 @@ class IngameMode(game_framework.Mode):
         canvas_width = pico2d.get_canvas_width()
         canvas_height = pico2d.get_canvas_height()
         # 기획 px -> 화면 px 배율 (캐릭터 배율과 같음)
-        unit = canvas_height / BASE_SCREEN_HEIGHT * CAMERA_ZOOM
+        camera_zoom = BOSS2_CAMERA_ZOOM if map_id == "boss2" else CAMERA_ZOOM
+        character_zoom = (
+            BOSS2_CHARACTER_ZOOM if map_id == "boss2" else CAMERA_ZOOM
+        )
+        unit = canvas_height / BASE_SCREEN_HEIGHT * camera_zoom
         if map_id == "boss2":
             self.background_scale = unit
         else:
@@ -111,7 +121,7 @@ class IngameMode(game_framework.Mode):
             spawn_x=spawn_x,
             spawn_y=spawn_y,
             direction=spawn_direction,
-            world_scale=CAMERA_ZOOM,
+            world_scale=character_zoom,
             north_boundary=north_boundary,
             floor_bounds=floor_bounds,
         )
