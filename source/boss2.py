@@ -1,8 +1,8 @@
 """보스 2 (궁수)
 
 지금 구현된 것: 체력·피격, 이동 (플레이어를 바라보며 일정 거리를 유지하며 걷기),
-               스킬 1. 레인 샤워
-아직 없는 것: 스프레드 애로우, 스나이핑, 백스텝, 기둥 위 공격
+               스킬 1. 레인 샤워, 스킬 2. 스프레드 애로우, 패턴 고르기
+아직 없는 것: 스나이핑, 백스텝, 기둥 위 공격
 
 [규칙] 기술(공격 패턴)을 쓰는 동안 보스는 반드시 멈춘다.
        -> 패턴을 시작할 때 start_skill(), 끝날 때 end_skill()을 부르면 그동안 걷기를 하지 않는다.
@@ -53,7 +53,7 @@ RAIN_SHOT_ZONE_FRAME = 4         # 첫 발사 프레임에 원 생성
 RAIN_SHOT_LOOP_START = 4
 RAIN_SHOT_LOOP_END = 8           # 4~8 반복 (4, 6, 8이 발사 프레임)
 RAIN_SHOT_LOWER_FRAME = 9
-RAIN_FIRST_DELAY = 3.0           # 보스2 맵에 들어오고 첫 사용까지 (임시)
+RAIN_FIRST_DELAY = 3.0           # 보스2 맵에 들어오고 첫 사용까지 (임시, 스프레드와 같게 -> 첫 패턴은 무작위)
 RAIN_COOLDOWN = 15.0
 RAIN_ZONE_ART_RADIUS = 200       # 원 그림을 3배로 그렸을 때 반지름 (66.5px x 3, 기획서 값)
 RAIN_RADIUS = 400                # 실제 원 반지름 (기획 px). 그림도 이 크기에 맞춰 늘려 그림
@@ -72,7 +72,99 @@ RAIN_ARROW_FPS = 16
 RAIN_ARROW_IMPACT = (8, 40 - 37)  # 칸 안 박히는 지점 (pico2d 아래 기준)
 RAIN_ARROWS_PER_SECOND = 14 * (RAIN_RADIUS / RAIN_ZONE_ART_RADIUS) ** 2  # 넓이에 비례 (밀도 유지)
 
+# ---------------- 스킬 2. 스프레드 애로우 (보스 2 스킬 기획.pdf) ----------------
+# 예고 0.6초(멈춤, 부채꼴 붉은 선 10줄) -> 화살 10발 동시 발사 (전체 60도, 사이 약 6.7도)
+SPREAD_FRAME_COUNT = 8           # boss2_shoot.png: 0~3 당김 (3에서 예고 동안 멈춤) / 4 발사 / 5~7 돌아옴
+SPREAD_FIRE_FRAME = 4
+SPREAD_RECOVER_FPS = 12          # 4~7 프레임 속도
+SPREAD_WARNING_DURATION = 0.6
+SPREAD_LOCK_DURATION = 0.15      # 발사 직전 0.15초는 예고선이 밝아짐 ("이제 쏜다")
+SPREAD_ARROW_COUNT = 10
+SPREAD_TOTAL_ANGLE = 60          # 도
+SPREAD_COOLDOWN = 13.0
+SPREAD_FIRST_DELAY = 3.0         # 보스2 맵에 들어오고 첫 사용 가능까지 (임시, 레인 샤워와 같게)
+SPREAD_DAMAGE = 50               # 한 발에
+
+# ---------------- 화살 (스킬 2, 이후 스킬 3에서도 사용) ----------------
+ARROW_SPEED = 1500               # 기획 px / 초
+ARROW_RANGE = 1800               # 기획 px (예고선 길이와 같음)
+ARROW_WIDTH, ARROW_HEIGHT = 32, 8  # boss2_arrow.png (오른쪽을 향함)
+ARROW_TIP_X = 31                 # 그림 안 화살촉 x
+ARROW_HIT_HALF_WIDTH = 3         # 화살 두께 절반 (도트 원본 px)
+BOW_HEIGHT = 56                  # 활 높이 (발에서 위로, 도트 원본 px) - 화살이 여기서 나감
+AIM_LINE_WIDTH, AIM_LINE_HEIGHT = 64, 6
+AIM_LINE_WARNING_BOTTOM = 6      # boss2_aim_line.png 위 줄 (흐림)
+AIM_LINE_LOCKED_BOTTOM = 0       # 아래 줄 (밝음)
+
+# ---------------- 패턴 고르기 (기획서 '패턴 운용') ----------------
+BOSS2_SKILL_GAP = 4.0            # 기술이 끝나고 다음 기술까지 최소 간격 (초)
+
 SPRITE_DIRECTORY = Path(__file__).resolve().parent.parent / "sprites" / "boss2"
+
+
+class Arrow:
+    """곧게 날아가는 화살 (바닥 좌표로 이동·판정, 그릴 때만 높이를 더함)."""
+
+    image = None
+
+    def __init__(self, x, y, angle, damage, map_scale, start_height, end_height,
+                 obstacles=(), floor_bounds=None, speed=ARROW_SPEED, max_distance=ARROW_RANGE):
+        if Arrow.image is None:
+            Arrow.image = pico2d.load_image(str(SPRITE_DIRECTORY / "boss2_arrow.png"))
+        self.x, self.y = x, y
+        self.angle = angle
+        self.direction_x, self.direction_y = math.cos(angle), math.sin(angle)
+        self.damage = damage
+        self.map_scale = map_scale
+        self.speed = speed * map_scale
+        self.max_distance = max_distance * map_scale
+        self.start_height = start_height
+        self.end_height = end_height
+        self.obstacles = obstacles
+        self.floor_bounds = floor_bounds
+        self.traveled = 0.0
+        self.alive = True
+
+    def update(self, delta_time):
+        if not self.alive:
+            return
+        step = self.speed * delta_time
+        self.x += self.direction_x * step
+        self.y += self.direction_y * step
+        self.traveled += step
+        if self.traveled >= self.max_distance:
+            self.alive = False
+            return
+        if self.floor_bounds is not None:
+            left, bottom, right, top = self.floor_bounds
+            if not (left <= self.x <= right and bottom <= self.y <= top):
+                self.alive = False          # 성벽에 막힘
+                return
+        for obstacle in self.obstacles:
+            left, bottom, right, top = obstacle.get_bb()
+            if left < self.x < right and bottom < self.y < top:
+                self.alive = False          # 기둥에 막힘
+                return
+
+    def hits(self, x, y, radius):
+        half_width = ARROW_HIT_HALF_WIDTH * EFFECT_SCALE * self.map_scale
+        return self.alive and math.hypot(x - self.x, y - self.y) <= radius + half_width
+
+    def draw(self, camera_x, camera_y):
+        if not self.alive:
+            return
+        scale = EFFECT_SCALE * self.map_scale
+        # 활 높이에서 나가서, 날아가며 플레이어 몸 높이로 내려옴 (보이는 것만, 판정은 바닥)
+        blend = min(1.0, self.traveled / (300 * self.map_scale))
+        height = self.start_height + (self.end_height - self.start_height) * blend
+        tip_to_center = (ARROW_TIP_X - ARROW_WIDTH / 2) * scale
+        Arrow.image.clip_composite_draw(
+            0, 0, ARROW_WIDTH, ARROW_HEIGHT,
+            self.angle, "",
+            self.x - self.direction_x * tip_to_center - camera_x,
+            self.y + height - self.direction_y * tip_to_center - camera_y,
+            ARROW_WIDTH * scale, ARROW_HEIGHT * scale,
+        )
 
 
 class RainZone:
@@ -221,6 +313,12 @@ class Boss2:
         self.rain_shot_sprite = pico2d.load_image(
             str(SPRITE_DIRECTORY / "boss2_rain_shot.png")
         )
+        self.shoot_sprite = pico2d.load_image(
+            str(SPRITE_DIRECTORY / "boss2_shoot.png")
+        )
+        self.aim_line_image = pico2d.load_image(
+            str(SPRITE_DIRECTORY / "boss2_aim_line.png")
+        )
         self.x = foot_x
         self.y = foot_y
         self.direction = direction
@@ -240,6 +338,12 @@ class Boss2:
         self.rain_lower_time = None
         self.rain_cooldown = RAIN_FIRST_DELAY
         self.rain_zones = []
+        self.spread_cooldown = SPREAD_FIRST_DELAY
+        self.spread_angle = 0.0
+        self.spread_fired_at = None
+        self.arrows = []
+        self.skill_gap = 0.0          # 다음 기술까지 남은 최소 간격
+        self.last_skill = None        # 같은 패턴을 연달아 쓰지 않기 위해 기억
 
     # ---------- 기술 사용 (이동 금지) ----------
     def start_skill(self):
@@ -249,6 +353,7 @@ class Boss2:
 
     def end_skill(self):
         self.using_skill = False
+        self.skill_gap = BOSS2_SKILL_GAP
 
     # ---------- 크기 ----------
     @property
@@ -290,21 +395,92 @@ class Boss2:
             self.casting = None
             self.end_skill()
             self.rain_zones.clear()
+            self.arrows.clear()
         return dealt
 
     # ---------- 스킬 ----------
     def _update_skills(self, player, delta_time):
         self.rain_cooldown = max(0.0, self.rain_cooldown - delta_time)
+        self.spread_cooldown = max(0.0, self.spread_cooldown - delta_time)
+        self.skill_gap = max(0.0, self.skill_gap - delta_time)
         for zone in self.rain_zones:
             zone.update(delta_time)
         self.rain_zones = [
             zone for zone in self.rain_zones if not zone.done or zone.ticks_due
         ]
+        for arrow in self.arrows:
+            arrow.update(delta_time)
+        self.arrows = [arrow for arrow in self.arrows if arrow.alive]
 
         if self.casting == "rain":
             self._update_rain_cast(player, delta_time)
-        elif not self.using_skill and self.rain_cooldown == 0:
+        elif self.casting == "spread":
+            self._update_spread_cast(player, delta_time)
+        elif not self.using_skill and self.skill_gap == 0:
+            self._choose_skill(player)
+
+    def _choose_skill(self, player):
+        """쿨타임이 끝난 기술 중에서 무작위로 고른다. 같은 패턴은 연달아 쓰지 않는다
+        (쓸 수 있는 게 그것뿐이면 예외)."""
+        ready = []
+        if self.rain_cooldown == 0:
+            ready.append("rain")
+        if self.spread_cooldown == 0:
+            ready.append("spread")
+        if len(ready) > 1 and self.last_skill in ready:
+            ready.remove(self.last_skill)
+        if not ready:
+            return
+        skill = random.choice(ready)
+        if skill == "rain":
             self._start_rain_cast()
+        else:
+            self._start_spread_cast(player)
+        self.last_skill = skill
+
+    def _start_spread_cast(self, player):
+        self.start_skill()             # 쏘는 동안 멈춤
+        self.casting = "spread"
+        self.cast_elapsed = 0.0
+        self.spread_fired_at = None
+        self.spread_cooldown = SPREAD_COOLDOWN
+        foot_x, foot_y = player.hitbox_center
+        dx, dy = foot_x - self.x, foot_y - self.y
+        self.spread_angle = math.atan2(dy, dx)   # 예고 시작 순간 방향으로 고정
+        self._face(dx, dy)
+
+    def _spread_angles(self):
+        step = math.radians(SPREAD_TOTAL_ANGLE) / (SPREAD_ARROW_COUNT - 1)
+        middle = (SPREAD_ARROW_COUNT - 1) / 2
+        return [self.spread_angle + (i - middle) * step for i in range(SPREAD_ARROW_COUNT)]
+
+    def _update_spread_cast(self, player, delta_time):
+        self.cast_elapsed += delta_time
+        if self.spread_fired_at is None and self.cast_elapsed >= SPREAD_WARNING_DURATION:
+            self._fire_spread(player)
+            self.spread_fired_at = self.cast_elapsed
+        if self.spread_fired_at is not None:
+            recover_frames = (self.cast_elapsed - self.spread_fired_at) * SPREAD_RECOVER_FPS
+            if recover_frames >= SPREAD_FRAME_COUNT - SPREAD_FIRE_FRAME:
+                self.casting = None
+                self.end_skill()
+
+    def _fire_spread(self, player):
+        start_height = BOW_HEIGHT * self.sprite_scale
+        end_height = player.y - player.hitbox_center[1]   # 플레이어 몸 가운데 높이
+        for angle in self._spread_angles():
+            self.arrows.append(Arrow(
+                self.x, self.y, angle, SPREAD_DAMAGE, self.map_scale,
+                start_height, end_height,
+                obstacles=self.obstacles, floor_bounds=self.floor_bounds,
+            ))
+
+    def _spread_frame(self):
+        if self.spread_fired_at is None:
+            # 예고 동안 0~3 당기고 3에서 멈춤
+            return min(3, int(self.cast_elapsed / SPREAD_WARNING_DURATION * 4))
+        recover = int((self.cast_elapsed - self.spread_fired_at) * SPREAD_RECOVER_FPS)
+        return min(SPREAD_FRAME_COUNT - 1, SPREAD_FIRE_FRAME + recover)
 
     def _start_rain_cast(self):
         self.start_skill()             # 시전하는 동안 멈춤
@@ -403,6 +579,9 @@ class Boss2:
         if self.casting == "rain":
             sprite = self.rain_shot_sprite
             frame = self._rain_shot_frame()
+        elif self.casting == "spread":
+            sprite = self.shoot_sprite
+            frame = self._spread_frame()
         elif self.moving:
             sprite = self.walk_sprite
             frame = (
@@ -431,7 +610,26 @@ class Boss2:
     def draw_ground_effects(self, camera_x=0, camera_y=0):
         for zone in self.rain_zones:
             zone.draw_ground(camera_x, camera_y)
+        if self.casting == "spread" and self.spread_fired_at is None:
+            self._draw_spread_warning(camera_x, camera_y)
+
+    def _draw_spread_warning(self, camera_x, camera_y):
+        """바닥에 부채꼴 예고선 10줄 (보스 발에서 시작, 화살이 실제로 지나갈 선)."""
+        locked = self.cast_elapsed >= SPREAD_WARNING_DURATION - SPREAD_LOCK_DURATION
+        bottom = AIM_LINE_LOCKED_BOTTOM if locked else AIM_LINE_WARNING_BOTTOM
+        length = ARROW_RANGE * self.map_scale
+        thickness = AIM_LINE_HEIGHT * EFFECT_SCALE * self.map_scale
+        for angle in self._spread_angles():
+            self.aim_line_image.clip_composite_draw(
+                0, bottom, AIM_LINE_WIDTH, AIM_LINE_HEIGHT,
+                angle, "",
+                self.x + math.cos(angle) * length / 2 - camera_x,
+                self.y + math.sin(angle) * length / 2 - camera_y,
+                length, thickness,
+            )
 
     def draw_air_effects(self, camera_x=0, camera_y=0):
         for zone in self.rain_zones:
             zone.draw_arrows(camera_x, camera_y)
+        for arrow in self.arrows:
+            arrow.draw(camera_x, camera_y)

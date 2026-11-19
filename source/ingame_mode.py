@@ -312,6 +312,12 @@ class IngameMode(game_framework.Mode):
             ticks = zone.consume_ticks()
             if ticks and zone.contains(foot_x, foot_y):
                 player.take_damage(RAIN_TICK_DAMAGE * ticks)
+        # 화살(스프레드 애로우): 플레이어 발에 닿으면 피해 후 사라짐, 구르는 중이면 그냥 지나감
+        for arrow in boss2.arrows:
+            if arrow.hits(foot_x, foot_y, player.collision_radius) and player.take_damage(
+                arrow.damage
+            ):
+                arrow.alive = False
 
     def _apply_boss_attacks(self, boss, player):
         if boss.shield_sweep_hits(player) and player.take_damage(
