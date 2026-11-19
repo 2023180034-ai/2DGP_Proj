@@ -16,7 +16,8 @@ from game_over import GameOverUI
 from gold_display import GoldDisplay
 from hp_bar import BossHpBar, PlayerHpBar
 from map_select_mode import MapSelectMode
-from player import SKILL_COOLDOWN, Player
+from pillar import PILLAR_POSITIONS, Pillar
+from player import BASE_SCREEN_HEIGHT, SKILL_COOLDOWN, Player
 from skill_hud import SkillHud
 from status_window import StatusWindow
 from upgrade_window import UpgradeWindow
@@ -36,7 +37,16 @@ MAP_IMAGE_PATHS = {
     / "sprites"
     / "map"
     / "boss1_map.png",
+    "boss2": Path(__file__).resolve().parent.parent
+    / "sprites"
+    / "map"
+    / "boss2_map.png",
 }
+
+# 보스2 맵: 팀원 기획 px(맵 그림 5760x4680 기준) x 배율 = 게임 화면 px.
+# 배율은 캐릭터가 보스1 맵과 같은 크기로 보이도록 캐릭터 배율과 똑같이 맞춘다 (약 2.07).
+BOSS2_FLOOR = (168, 156, 5592, 4152)   # 걸을 수 있는 바닥 (left, bottom, right, top)
+BOSS2_SPAWN = (2880, 620)              # 아래 문(x 2880)으로 들어온 자리, 플레이어 발 위치
 
 
 class IngameMode(game_framework.Mode):
@@ -56,17 +66,31 @@ class IngameMode(game_framework.Mode):
         background = pico2d.load_image(str(MAP_IMAGE_PATHS[map_id]))
         canvas_width = pico2d.get_canvas_width()
         canvas_height = pico2d.get_canvas_height()
-        self.background_scale = max(
-            canvas_width / background.w,
-            canvas_height / background.h,
-        ) * CAMERA_ZOOM
+        # 기획 px -> 화면 px 배율 (캐릭터 배율과 같음)
+        unit = canvas_height / BASE_SCREEN_HEIGHT * CAMERA_ZOOM
+        if map_id == "boss2":
+            self.background_scale = unit
+        else:
+            self.background_scale = max(
+                canvas_width / background.w,
+                canvas_height / background.h,
+            ) * CAMERA_ZOOM
         world_width = background.w * self.background_scale
         world_height = background.h * self.background_scale
         spawn_x = world_width / 2
         spawn_y = world_height / 2
         spawn_direction = dirs.DOWN
         north_boundary = None
+        floor_bounds = None
         boss = None
+        self.pillars = []
+        if map_id == "boss2":
+            floor_bounds = tuple(value * unit for value in BOSS2_FLOOR)
+            spawn_direction = dirs.UP
+            Pillar.zoom = unit
+            self.pillars = [
+                Pillar(x * unit, y * unit) for x, y in PILLAR_POSITIONS
+            ]
         if map_id == "boss1":
             spawn_y = world_height * 0.15
             spawn_direction = dirs.UP
@@ -89,7 +113,15 @@ class IngameMode(game_framework.Mode):
             direction=spawn_direction,
             world_scale=CAMERA_ZOOM,
             north_boundary=north_boundary,
+            floor_bounds=floor_bounds,
         )
+        if map_id == "boss2":
+            # 스폰 위치는 발 기준 -> 플레이어 중심으로 바꿔서 둔다
+            foot_x, foot_y = BOSS2_SPAWN
+            self.player.x = foot_x * unit
+            self.player.y = foot_y * unit + (
+                self.player.y - self.player.hitbox_center[1]
+            )
         self.player.apply_stats(self.levels)
         self.camera = Camera(
             world_width,
@@ -157,6 +189,9 @@ class IngameMode(game_framework.Mode):
         previous_player_y = player.y
         if not player.is_dead:
             player.update(delta_time)
+        for pillar in self.pillars:
+            pillar.update()
+            self._resolve_pillar_collision(player, pillar)
 
         if boss is not None:
             if not boss.is_dead:
@@ -184,6 +219,36 @@ class IngameMode(game_framework.Mode):
         self.skill_hud.update(player.skill_cooldown)
         self.gold_ui.update()
         self.camera.follow(player.x, player.y, delta_time)
+
+    @staticmethod
+    def _resolve_pillar_collision(player, pillar):
+        """플레이어 발(원)이 기둥 받침(사각형)에 들어가면 밖으로 밀어낸다."""
+        left, bottom, right, top = pillar.get_bb()
+        if left == right:
+            return
+        foot_x, foot_y = player.hitbox_center
+        radius = player.collision_radius
+        nearest_x = min(max(foot_x, left), right)
+        nearest_y = min(max(foot_y, bottom), top)
+        dx, dy = foot_x - nearest_x, foot_y - nearest_y
+        distance = (dx * dx + dy * dy) ** 0.5
+        if distance >= radius:
+            return
+        if distance > 0:
+            push = radius - distance
+            player.x += dx / distance * push
+            player.y += dy / distance * push
+            return
+        # 발 중심이 사각형 안: 가장 가까운 변 쪽으로 밀어냄
+        exits = (
+            (foot_x - left + radius, -1, 0),
+            (right - foot_x + radius, 1, 0),
+            (foot_y - bottom + radius, 0, -1),
+            (top - foot_y + radius, 0, 1),
+        )
+        amount, sx, sy = min(exits)
+        player.x += sx * amount
+        player.y += sy * amount
 
     def _damage_boss(self, boss, amount):
         self.run_damage += boss.take_damage(amount)
@@ -220,6 +285,22 @@ class IngameMode(game_framework.Mode):
         if boss.jump_hits(player) and player.take_damage(BOSS1_JUMP_DAMAGE):
             boss.register_jump_hit()
 
+    def _draw_with_pillars(self):
+        """기둥과 플레이어를 발 y 기준으로 정렬해 그린다 (y가 큰 쪽 = 뒤쪽이 먼저)."""
+        camera_x, camera_y = self.camera.x, self.camera.y
+        Pillar.to_screen = staticmethod(
+            lambda x, y: (x - camera_x, y - camera_y)
+        )
+        drawables = [(pillar.y, pillar.draw) for pillar in self.pillars]
+        drawables.append(
+            (
+                self.player.hitbox_center[1],
+                lambda: self.player.draw(camera_x, camera_y),
+            )
+        )
+        for _, draw in sorted(drawables, key=lambda item: -item[0]):
+            draw()
+
     def draw(self):
         canvas_width = pico2d.get_canvas_width()
         canvas_height = pico2d.get_canvas_height()
@@ -231,7 +312,10 @@ class IngameMode(game_framework.Mode):
         )
         if self.boss is not None:
             self.boss.draw(self.camera.x, self.camera.y)
-        self.player.draw(self.camera.x, self.camera.y)
+        if self.pillars:
+            self._draw_with_pillars()
+        else:
+            self.player.draw(self.camera.x, self.camera.y)
         if self.boss is not None:
             self.boss.draw_slam_effects(self.camera.x, self.camera.y)
         self.player_hp_bar.draw()

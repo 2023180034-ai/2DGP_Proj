@@ -66,7 +66,10 @@ class Player:
         direction=dirs.DOWN,
         world_scale=1.0,
         north_boundary=None,
+        floor_bounds=None,
     ):
+        """floor_bounds: (left, bottom, right, top) 발이 디딜 수 있는 바닥 범위 (사방이 벽인 맵)"""
+        self.floor_bounds = floor_bounds
         self.idle_sprite = pico2d.load_image(
             str(SPRITE_DIRECTORY / "player_idle.png")
         )
@@ -399,7 +402,18 @@ class Player:
             max(self.y, player_height / 2),
             max_y,
         )
+        if self.floor_bounds is not None:
+            self._clamp_to_floor(screen_scale)
         self.animation_time += delta_time
+
+    def _clamp_to_floor(self, screen_scale):
+        """발(히트박스 원)이 바닥 범위 밖(벽)으로 나가지 않게 한다."""
+        left, bottom, right, top = self.floor_bounds
+        radius = self.collision_radius
+        foot_offset = PLAYER_HITBOX_FOOT_OFFSET * screen_scale
+        self.x = min(max(self.x, left + radius), right - radius)
+        foot_y = min(max(self.y - foot_offset, bottom + radius), top - radius)
+        self.y = foot_y + foot_offset
 
     def draw(self, camera_x=0, camera_y=0):
         screen_scale = (

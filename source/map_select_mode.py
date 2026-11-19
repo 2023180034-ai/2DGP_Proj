@@ -15,6 +15,7 @@ BASE_SCREEN_HEIGHT = 600
 MAP_BUTTONS = {
     "test": (30, 30, 270, 86),
     "boss1": (30, 102, 270, 158),
+    "boss2": (30, 174, 270, 230),
 }
 
 
