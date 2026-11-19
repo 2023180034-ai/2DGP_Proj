@@ -9,6 +9,7 @@ from boss import (
     BOSS1_SLAM_DAMAGE,
     Boss,
 )
+from boss2 import Boss2
 from camera import Camera
 import direction as dirs
 import game_framework
@@ -53,6 +54,7 @@ MAP_IMAGE_PATHS = {
 # 배율은 캐릭터가 보스1 맵과 같은 크기로 보이도록 캐릭터 배율과 똑같이 맞춘다 (약 2.07).
 BOSS2_FLOOR = (168, 156, 5592, 4152)   # 걸을 수 있는 바닥 (left, bottom, right, top)
 BOSS2_SPAWN = (2880, 620)              # 아래 문(x 2880)으로 들어온 자리, 플레이어 발 위치
+BOSS2_BOSS_POSITION = (2880, 2154)     # 가운데 원 중심, 보스2 발 위치
 
 
 class IngameMode(game_framework.Mode):
@@ -94,6 +96,7 @@ class IngameMode(game_framework.Mode):
         floor_bounds = None
         boss = None
         self.pillars = []
+        self.boss2 = None
         if map_id == "boss2":
             floor_bounds = tuple(value * unit for value in BOSS2_FLOOR)
             spawn_direction = dirs.UP
@@ -101,6 +104,13 @@ class IngameMode(game_framework.Mode):
             self.pillars = [
                 Pillar(x * unit, y * unit) for x, y in PILLAR_POSITIONS
             ]
+            boss_foot_x, boss_foot_y = BOSS2_BOSS_POSITION
+            self.boss2 = Boss2(
+                boss_foot_x * unit,
+                boss_foot_y * unit,
+                direction=dirs.DOWN,
+                world_scale=character_zoom,
+            )
         if map_id == "boss1":
             spawn_y = world_height * 0.15
             spawn_direction = dirs.UP
@@ -202,6 +212,9 @@ class IngameMode(game_framework.Mode):
         for pillar in self.pillars:
             pillar.update()
             self._resolve_pillar_collision(player, pillar)
+        if self.boss2 is not None:
+            self.boss2.update(delta_time)
+            self._resolve_boss2_collision(player, self.boss2)
 
         if boss is not None:
             if not boss.is_dead:
@@ -229,6 +242,21 @@ class IngameMode(game_framework.Mode):
         self.skill_hud.update(player.skill_cooldown)
         self.gold_ui.update()
         self.camera.follow(player.x, player.y, delta_time)
+
+    @staticmethod
+    def _resolve_boss2_collision(player, boss2):
+        """플레이어 발(원)과 보스2 발(원)이 겹치면 플레이어를 밀어낸다."""
+        foot_x, foot_y = player.hitbox_center
+        dx, dy = foot_x - boss2.x, foot_y - boss2.y
+        minimum = player.collision_radius + boss2.collision_radius
+        distance = (dx * dx + dy * dy) ** 0.5
+        if distance >= minimum:
+            return
+        if distance == 0:
+            dx, dy, distance = 0, -1, 1
+        push = minimum - distance
+        player.x += dx / distance * push
+        player.y += dy / distance * push
 
     @staticmethod
     def _resolve_pillar_collision(player, pillar):
@@ -302,6 +330,10 @@ class IngameMode(game_framework.Mode):
             lambda x, y: (x - camera_x, y - camera_y)
         )
         drawables = [(pillar.y, pillar.draw) for pillar in self.pillars]
+        if self.boss2 is not None:
+            drawables.append(
+                (self.boss2.y, lambda: self.boss2.draw(camera_x, camera_y))
+            )
         drawables.append(
             (
                 self.player.hitbox_center[1],
