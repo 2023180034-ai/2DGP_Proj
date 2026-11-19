@@ -232,8 +232,15 @@ class Player:
 
     def _hits_in_front(self, target, extra_range):
         direction_x, direction_y = dirs.VECTORS[self.direction]
-        dx = target.x - self.x
-        dy = target.y - self.y
+        if hasattr(target, "foot_position"):
+            # 발 위치로 판정하는 대상(보스2): 플레이어 발과 대상 발 사이 거리
+            origin_x, origin_y = self.hitbox_center
+            target_x, target_y = target.foot_position
+        else:
+            origin_x, origin_y = self.x, self.y
+            target_x, target_y = target.x, target.y
+        dx = target_x - origin_x
+        dy = target_y - origin_y
         distance = math.hypot(dx, dy)
         max_distance = (
             self.collision_radius

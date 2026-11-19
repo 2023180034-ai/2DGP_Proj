@@ -11,6 +11,7 @@ from boss import (
 )
 from boss2 import Boss2
 from camera import Camera
+from collision import push_circle_out_of_box, push_circle_out_of_circle
 import direction as dirs
 import game_framework
 from game_over import GameOverUI
@@ -110,6 +111,9 @@ class IngameMode(game_framework.Mode):
                 boss_foot_y * unit,
                 direction=dirs.DOWN,
                 world_scale=character_zoom,
+                map_scale=unit,
+                floor_bounds=floor_bounds,
+                obstacles=self.pillars,
             )
         if map_id == "boss1":
             spawn_y = world_height * 0.15
@@ -154,11 +158,12 @@ class IngameMode(game_framework.Mode):
         self.background = background
         self.boss = boss
         self.player_hp_bar = PlayerHpBar(self.player)
-        self.boss_hp_bar = (
-            BossHpBar(boss, name="보스 1")
-            if boss is not None
-            else None
-        )
+        if boss is not None:
+            self.boss_hp_bar = BossHpBar(boss, name="보스 1")
+        elif self.boss2 is not None:
+            self.boss_hp_bar = BossHpBar(self.boss2, name="보스 2")
+        else:
+            self.boss_hp_bar = None
         # 이번 도전에서 보스에게 입힌 피해. 플레이어나 보스가 죽으면 골드로 정산
         self.run_damage = 0
         self.run_settled = False
@@ -212,9 +217,12 @@ class IngameMode(game_framework.Mode):
         for pillar in self.pillars:
             pillar.update()
             self._resolve_pillar_collision(player, pillar)
-        if self.boss2 is not None:
-            self.boss2.update(delta_time)
-            self._resolve_boss2_collision(player, self.boss2)
+        boss2 = self.boss2
+        if boss2 is not None:
+            if not boss2.is_dead:
+                boss2.update(player, delta_time)
+            self._resolve_boss2_collision(player, boss2)
+            self._apply_player_attacks(player, boss2)
 
         if boss is not None:
             if not boss.is_dead:
@@ -232,8 +240,11 @@ class IngameMode(game_framework.Mode):
             self._apply_player_attacks(player, boss)
             if not boss.is_dead:
                 self._apply_boss_attacks(boss, player)
+
+        active_boss = boss if boss is not None else boss2
+        if active_boss is not None:
             self.boss_hp_bar.update(delta_time)
-            if player.is_dead or boss.is_dead:
+            if player.is_dead or active_boss.is_dead:
                 self._settle_run()
             if player.is_dead:
                 self.game_over.start()
@@ -247,46 +258,26 @@ class IngameMode(game_framework.Mode):
     def _resolve_boss2_collision(player, boss2):
         """플레이어 발(원)과 보스2 발(원)이 겹치면 플레이어를 밀어낸다."""
         foot_x, foot_y = player.hitbox_center
-        dx, dy = foot_x - boss2.x, foot_y - boss2.y
-        minimum = player.collision_radius + boss2.collision_radius
-        distance = (dx * dx + dy * dy) ** 0.5
-        if distance >= minimum:
-            return
-        if distance == 0:
-            dx, dy, distance = 0, -1, 1
-        push = minimum - distance
-        player.x += dx / distance * push
-        player.y += dy / distance * push
+        push_x, push_y = push_circle_out_of_circle(
+            foot_x,
+            foot_y,
+            player.collision_radius,
+            boss2.x,
+            boss2.y,
+            boss2.collision_radius,
+        )
+        player.x += push_x
+        player.y += push_y
 
     @staticmethod
     def _resolve_pillar_collision(player, pillar):
         """플레이어 발(원)이 기둥 받침(사각형)에 들어가면 밖으로 밀어낸다."""
-        left, bottom, right, top = pillar.get_bb()
-        if left == right:
-            return
         foot_x, foot_y = player.hitbox_center
-        radius = player.collision_radius
-        nearest_x = min(max(foot_x, left), right)
-        nearest_y = min(max(foot_y, bottom), top)
-        dx, dy = foot_x - nearest_x, foot_y - nearest_y
-        distance = (dx * dx + dy * dy) ** 0.5
-        if distance >= radius:
-            return
-        if distance > 0:
-            push = radius - distance
-            player.x += dx / distance * push
-            player.y += dy / distance * push
-            return
-        # 발 중심이 사각형 안: 가장 가까운 변 쪽으로 밀어냄
-        exits = (
-            (foot_x - left + radius, -1, 0),
-            (right - foot_x + radius, 1, 0),
-            (foot_y - bottom + radius, 0, -1),
-            (top - foot_y + radius, 0, 1),
+        push_x, push_y = push_circle_out_of_box(
+            foot_x, foot_y, player.collision_radius, pillar.get_bb()
         )
-        amount, sx, sy = min(exits)
-        player.x += sx * amount
-        player.y += sy * amount
+        player.x += push_x
+        player.y += push_y
 
     def _damage_boss(self, boss, amount):
         self.run_damage += boss.take_damage(amount)
