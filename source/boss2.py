@@ -1,7 +1,8 @@
 """보스 2 (궁수)
 
-지금 구현된 것: 체력·피격, 이동 (플레이어를 바라보며 일정 거리를 유지하며 걷기).
-공격 패턴(레인 샤워, 스프레드 애로우, 3연발 저격, 백스텝)은 아직 없음.
+지금 구현된 것: 체력·피격, 이동 (플레이어를 바라보며 일정 거리를 유지하며 걷기),
+               스킬 1. 레인 샤워
+아직 없는 것: 스프레드 애로우, 스나이핑, 백스텝, 기둥 위 공격
 
 [규칙] 기술(공격 패턴)을 쓰는 동안 보스는 반드시 멈춘다.
        -> 패턴을 시작할 때 start_skill(), 끝날 때 end_skill()을 부르면 그동안 걷기를 하지 않는다.
@@ -18,6 +19,7 @@
 """
 import math
 from pathlib import Path
+import random
 
 import pico2d
 
@@ -42,7 +44,157 @@ BOSS2_KEEP_MAX = 800             # 이보다 멀면 다가감 (사이에서는 �
 BOSS2_MOVE_SPEED = 240           # 다가갈 때 초당 이동 거리 (플레이어 걷기의 약 절반)
 BOSS2_RETREAT_SPEED = 120        # 뒷걸음질할 때 초당 이동 거리 (플레이어 걷기의 약 1/4)
 
+# ---------------- 스킬 1. 레인 샤워 (보스 2 스킬 기획.pdf) ----------------
+# 시전 1.0초(멈춤) -> 첫 발사 순간 플레이어 자리에 붉은 원 -> 예고 1.0초 -> 화살비 4초 (원 위치 고정)
+RAIN_SHOT_FRAME_COUNT = 10       # boss2_rain_shot.png: 0 대기 / 1~3 당김 / 4,6,8 발사 / 9 내림
+RAIN_SHOT_ANIMATION_FPS = 10     # 10프레임 = 시전 1.0초
+RAIN_SHOT_ZONE_FRAME = 4         # 첫 발사 프레임에 원 생성
+# 화살비가 끝날 때까지 보스는 멈춰서 하늘로 계속 쏨: 0~3 당김(한 번) -> 4~8 발사 반복 -> 9 내림
+RAIN_SHOT_LOOP_START = 4
+RAIN_SHOT_LOOP_END = 8           # 4~8 반복 (4, 6, 8이 발사 프레임)
+RAIN_SHOT_LOWER_FRAME = 9
+RAIN_FIRST_DELAY = 3.0           # 보스2 맵에 들어오고 첫 사용까지 (임시)
+RAIN_COOLDOWN = 15.0
+RAIN_ZONE_ART_RADIUS = 200       # 원 그림을 3배로 그렸을 때 반지름 (66.5px x 3, 기획서 값)
+RAIN_RADIUS = 400                # 실제 원 반지름 (기획 px). 그림도 이 크기에 맞춰 늘려 그림
+RAIN_WARNING_DURATION = 1.0
+RAIN_DURATION = 4.0
+RAIN_TICK_INTERVAL = 0.5         # 원 안에 있으면 0.5초마다
+RAIN_TICK_DAMAGE = 15            # 15 피해 (= 초당 30)
+RAIN_TIME_EPSILON = 1e-9
+EFFECT_SCALE = 3                 # 이펙트 도트 원본 -> 기획 px (x map_scale = 화면 px)
+RAIN_ZONE_CELL = 144             # boss2_rain_zone.png 한 칸
+RAIN_ZONE_FRAME_COUNT = 8
+RAIN_ZONE_LOOP_FPS = 8
+RAIN_ARROW_WIDTH, RAIN_ARROW_HEIGHT = 16, 40
+RAIN_ARROW_FRAME_COUNT = 8       # 0~3 떨어짐 / 4 박힘 / 5~7 사라짐
+RAIN_ARROW_FPS = 16
+RAIN_ARROW_IMPACT = (8, 40 - 37)  # 칸 안 박히는 지점 (pico2d 아래 기준)
+RAIN_ARROWS_PER_SECOND = 14 * (RAIN_RADIUS / RAIN_ZONE_ART_RADIUS) ** 2  # 넓이에 비례 (밀도 유지)
+
 SPRITE_DIRECTORY = Path(__file__).resolve().parent.parent / "sprites" / "boss2"
+
+
+class RainZone:
+    """레인 샤워 원 하나. 위치는 생길 때 고정 (1페이즈). 피해는 원 중심과 플레이어 발 거리로 판정."""
+
+    zone_image = arrow_image = None
+
+    def __init__(self, x, y, map_scale):
+        if RainZone.zone_image is None:
+            RainZone.zone_image = pico2d.load_image(
+                str(SPRITE_DIRECTORY / "boss2_rain_zone.png")
+            )
+            RainZone.arrow_image = pico2d.load_image(
+                str(SPRITE_DIRECTORY / "boss2_rain_arrow.png")
+            )
+        self.x, self.y = x, y
+        self.map_scale = map_scale
+        self.elapsed = 0.0
+        self.arrows = []               # [x, y, age]
+        self.spawn_carry = 0.0
+        self.next_tick = RAIN_WARNING_DURATION + RAIN_TICK_INTERVAL
+        self.ticks_due = 0
+
+    @property
+    def radius(self):
+        return RAIN_RADIUS * self.map_scale
+
+    @property
+    def raining(self):
+        return (
+            RAIN_WARNING_DURATION
+            <= self.elapsed
+            < RAIN_WARNING_DURATION + RAIN_DURATION
+        )
+
+    @property
+    def done(self):
+        return (
+            self.elapsed + RAIN_TIME_EPSILON
+            >= RAIN_WARNING_DURATION + RAIN_DURATION
+        )
+
+    def contains(self, x, y):
+        return math.hypot(x - self.x, y - self.y) <= self.radius
+
+    def consume_ticks(self):
+        """지난번 이후로 돌아온 피해 시점 수 (비가 내리는 동안 0.5초마다 1)."""
+        ticks, self.ticks_due = self.ticks_due, 0
+        return ticks
+
+    def update(self, delta_time):
+        self.elapsed += delta_time
+        end = RAIN_WARNING_DURATION + RAIN_DURATION
+        while (
+            self.next_tick <= self.elapsed + RAIN_TIME_EPSILON
+            and self.next_tick <= end + RAIN_TIME_EPSILON
+        ):
+            self.ticks_due += 1
+            self.next_tick += RAIN_TICK_INTERVAL
+        if self.raining:
+            self.spawn_carry += RAIN_ARROWS_PER_SECOND * delta_time
+            while self.spawn_carry >= 1:
+                self.spawn_carry -= 1
+                distance = self.radius * math.sqrt(random.random())
+                angle = random.uniform(0, 2 * math.pi)
+                self.arrows.append([
+                    self.x + math.cos(angle) * distance,
+                    self.y + math.sin(angle) * distance,
+                    0.0,
+                ])
+        life = RAIN_ARROW_FRAME_COUNT / RAIN_ARROW_FPS
+        for arrow in self.arrows:
+            arrow[2] += delta_time
+        self.arrows = [arrow for arrow in self.arrows if arrow[2] < life]
+
+    def draw_ground(self, camera_x, camera_y):
+        """바닥의 붉은 원 (캐릭터보다 먼저 그림). 그림 반지름 = 피해 반지름이 되게 늘려 그림."""
+        scale = (
+            EFFECT_SCALE
+            * self.map_scale
+            * RAIN_RADIUS
+            / RAIN_ZONE_ART_RADIUS
+        )
+        if self.elapsed < RAIN_WARNING_DURATION:
+            row = 1                    # 예고: 점점 진해짐
+            frame = min(
+                RAIN_ZONE_FRAME_COUNT - 1,
+                int(self.elapsed / RAIN_WARNING_DURATION * RAIN_ZONE_FRAME_COUNT),
+            )
+        else:
+            row = 0                    # 비 오는 동안 반복
+            frame = int(
+                (self.elapsed - RAIN_WARNING_DURATION) * RAIN_ZONE_LOOP_FPS
+            ) % RAIN_ZONE_FRAME_COUNT
+        size = RAIN_ZONE_CELL * scale
+        RainZone.zone_image.clip_draw(
+            frame * RAIN_ZONE_CELL,
+            row * RAIN_ZONE_CELL,
+            RAIN_ZONE_CELL,
+            RAIN_ZONE_CELL,
+            self.x - camera_x,
+            self.y - camera_y,
+            size,
+            size,
+        )
+
+    def draw_arrows(self, camera_x, camera_y):
+        """떨어지는 화살 (캐릭터보다 나중에 그림)."""
+        scale = EFFECT_SCALE * self.map_scale
+        impact_x, impact_y = RAIN_ARROW_IMPACT
+        for x, y, age in self.arrows:
+            frame = min(RAIN_ARROW_FRAME_COUNT - 1, int(age * RAIN_ARROW_FPS))
+            RainZone.arrow_image.clip_draw_to_origin(
+                frame * RAIN_ARROW_WIDTH,
+                0,
+                RAIN_ARROW_WIDTH,
+                RAIN_ARROW_HEIGHT,
+                x - impact_x * scale - camera_x,
+                y - impact_y * scale - camera_y,
+                RAIN_ARROW_WIDTH * scale,
+                RAIN_ARROW_HEIGHT * scale,
+            )
 
 
 class Boss2:
@@ -66,6 +218,9 @@ class Boss2:
         self.walk_sprite = pico2d.load_image(
             str(SPRITE_DIRECTORY / "boss2_walk.png")
         )
+        self.rain_shot_sprite = pico2d.load_image(
+            str(SPRITE_DIRECTORY / "boss2_rain_shot.png")
+        )
         self.x = foot_x
         self.y = foot_y
         self.direction = direction
@@ -79,6 +234,12 @@ class Boss2:
         self.walk_animation_time = 0.0
         self.moving = False
         self.using_skill = False   # 기술 사용 중이면 이동하지 않음
+        self.casting = None        # 지금 시전 중인 기술 이름 ("rain")
+        self.cast_elapsed = 0.0
+        self.rain_zone_spawned = False
+        self.rain_lower_time = None
+        self.rain_cooldown = RAIN_FIRST_DELAY
+        self.rain_zones = []
 
     # ---------- 기술 사용 (이동 금지) ----------
     def start_skill(self):
@@ -124,12 +285,70 @@ class Boss2:
             return 0
         dealt = min(self.hp, amount)
         self.hp -= dealt
+        if self.is_dead:
+            # 쓰러지면 시전·화살비를 모두 멈춤
+            self.casting = None
+            self.end_skill()
+            self.rain_zones.clear()
         return dealt
+
+    # ---------- 스킬 ----------
+    def _update_skills(self, player, delta_time):
+        self.rain_cooldown = max(0.0, self.rain_cooldown - delta_time)
+        for zone in self.rain_zones:
+            zone.update(delta_time)
+        self.rain_zones = [
+            zone for zone in self.rain_zones if not zone.done or zone.ticks_due
+        ]
+
+        if self.casting == "rain":
+            self._update_rain_cast(player, delta_time)
+        elif not self.using_skill and self.rain_cooldown == 0:
+            self._start_rain_cast()
+
+    def _start_rain_cast(self):
+        self.start_skill()             # 시전하는 동안 멈춤
+        self.casting = "rain"
+        self.cast_elapsed = 0.0
+        self.rain_zone_spawned = False
+        self.rain_lower_time = None
+        self.rain_cooldown = RAIN_COOLDOWN
+
+    def _update_rain_cast(self, player, delta_time):
+        self.cast_elapsed += delta_time
+        frame = int(self.cast_elapsed * RAIN_SHOT_ANIMATION_FPS)
+        if not self.rain_zone_spawned and frame >= RAIN_SHOT_ZONE_FRAME:
+            # 쏘는 순간 플레이어가 있던 자리에 원 고정
+            foot_x, foot_y = player.hitbox_center
+            self.rain_zones.append(RainZone(foot_x, foot_y, self.map_scale))
+            self.rain_zone_spawned = True
+            self.rain_lower_time = None
+        if self.rain_zone_spawned and self.rain_lower_time is None and not self.rain_zones:
+            # 화살비가 끝남 -> 활을 내리는 프레임 한 번 보여 주고 시전 끝
+            self.rain_lower_time = self.cast_elapsed
+        if (
+            self.rain_lower_time is not None
+            and self.cast_elapsed - self.rain_lower_time
+            >= 1 / RAIN_SHOT_ANIMATION_FPS
+        ):
+            self.casting = None
+            self.end_skill()           # 비가 다 내린 뒤에야 다시 걸음
+
+    def _rain_shot_frame(self):
+        """시전 모션 프레임: 당김 0~3 -> 비가 끝날 때까지 발사 4~8 반복 -> 내림 9."""
+        if self.rain_lower_time is not None:
+            return RAIN_SHOT_LOWER_FRAME
+        frame = int(self.cast_elapsed * RAIN_SHOT_ANIMATION_FPS)
+        if frame < RAIN_SHOT_LOOP_START:
+            return frame
+        loop_length = RAIN_SHOT_LOOP_END - RAIN_SHOT_LOOP_START + 1
+        return RAIN_SHOT_LOOP_START + (frame - RAIN_SHOT_LOOP_START) % loop_length
 
     # ---------- 이동 ----------
     def update(self, player, delta_time):
         self.animation_time += delta_time
         self.moving = False
+        self._update_skills(player, delta_time)
         target_x, target_y = player.hitbox_center
         dx, dy = target_x - self.x, target_y - self.y
         distance = math.hypot(dx, dy)
@@ -181,7 +400,10 @@ class Boss2:
     # ---------- 그리기 ----------
     def draw(self, camera_x=0, camera_y=0):
         scale = self.sprite_scale
-        if self.moving:
+        if self.casting == "rain":
+            sprite = self.rain_shot_sprite
+            frame = self._rain_shot_frame()
+        elif self.moving:
             sprite = self.walk_sprite
             frame = (
                 int(self.walk_animation_time * WALK_ANIMATION_FPS)
@@ -205,3 +427,11 @@ class Boss2:
             FRAME_WIDTH * scale,
             FRAME_HEIGHT * scale,
         )
+
+    def draw_ground_effects(self, camera_x=0, camera_y=0):
+        for zone in self.rain_zones:
+            zone.draw_ground(camera_x, camera_y)
+
+    def draw_air_effects(self, camera_x=0, camera_y=0):
+        for zone in self.rain_zones:
+            zone.draw_arrows(camera_x, camera_y)

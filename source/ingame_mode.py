@@ -9,7 +9,7 @@ from boss import (
     BOSS1_SLAM_DAMAGE,
     Boss,
 )
-from boss2 import Boss2
+from boss2 import RAIN_TICK_DAMAGE, Boss2
 from camera import Camera
 from collision import push_circle_out_of_box, push_circle_out_of_circle
 import direction as dirs
@@ -223,6 +223,8 @@ class IngameMode(game_framework.Mode):
                 boss2.update(player, delta_time)
             self._resolve_boss2_collision(player, boss2)
             self._apply_player_attacks(player, boss2)
+            if not boss2.is_dead:
+                self._apply_boss2_attacks(boss2, player)
 
         if boss is not None:
             if not boss.is_dead:
@@ -302,6 +304,15 @@ class IngameMode(game_framework.Mode):
                 player.skill_damage_per_hit * skill_hit_events,
             )
 
+    @staticmethod
+    def _apply_boss2_attacks(boss2, player):
+        # 레인 샤워: 비가 내리는 동안 0.5초마다, 원 안에 발이 있으면 피해 (구르기 중에는 무시)
+        foot_x, foot_y = player.hitbox_center
+        for zone in boss2.rain_zones:
+            ticks = zone.consume_ticks()
+            if ticks and zone.contains(foot_x, foot_y):
+                player.take_damage(RAIN_TICK_DAMAGE * ticks)
+
     def _apply_boss_attacks(self, boss, player):
         if boss.shield_sweep_hits(player) and player.take_damage(
             BOSS1_SHIELD_SWEEP_DAMAGE
@@ -345,12 +356,16 @@ class IngameMode(game_framework.Mode):
         )
         if self.boss is not None:
             self.boss.draw(self.camera.x, self.camera.y)
+        if self.boss2 is not None:
+            self.boss2.draw_ground_effects(self.camera.x, self.camera.y)
         if self.pillars:
             self._draw_with_pillars()
         else:
             self.player.draw(self.camera.x, self.camera.y)
         if self.boss is not None:
             self.boss.draw_slam_effects(self.camera.x, self.camera.y)
+        if self.boss2 is not None:
+            self.boss2.draw_air_effects(self.camera.x, self.camera.y)
         self.player_hp_bar.draw()
         self.skill_hud.draw()
         if self.boss_hp_bar is not None:
