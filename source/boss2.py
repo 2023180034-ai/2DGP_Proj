@@ -1,8 +1,8 @@
 """보스 2 (궁수)
 
 지금 구현된 것: 체력·피격, 이동 (플레이어를 바라보며 일정 거리를 유지하며 걷기),
-               스킬 1. 레인 샤워, 스킬 2. 스프레드 애로우, 스킬 3. 스나이핑, 패턴 고르기
-아직 없는 것: 백스텝, 기둥 위 공격
+               스킬 1. 레인 샤워, 스킬 2. 스프레드 애로우, 스킬 3. 스나이핑, 스킬 4. 백스텝, 패턴 고르기
+아직 없는 것: 기둥 위 공격
 
 [규칙] 기술(공격 패턴)을 쓰는 동안 보스는 반드시 멈춘다.
        -> 패턴을 시작할 때 start_skill(), 끝날 때 end_skill()을 부르면 그동안 걷기를 하지 않는다.
@@ -103,6 +103,23 @@ SNIPE_CHARGE_LOOP_COUNT = 4
 SNIPE_CHARGE_LOOP_FPS = 8
 SNIPE_FIRE_FRAME_COUNT = 4       # boss2_snipe_fire.png: 0 발사 / 1 반동 / 2~3 다음 화살 당김 (한 발마다)
 SNIPE_FIRE_FPS = 16              # 4프레임 = 0.25초
+
+# ---------------- 스킬 4. 백스텝 (보스 2 스킬 기획.pdf) ----------------
+# 플레이어가 가까이 오면: 웅크림 0.2초(예고) -> 플레이어 반대쪽으로 도약 0.4초(200px) -> 착지 0.2초
+# 이동 기술이라 "기술 중 멈춤" 규칙의 예외이고, 패턴 사이 4초 공백과 상관없이 발동한다.
+BACKSTEP_TRIGGER_RANGE = 400     # 발 <-> 발 거리가 이보다 가까우면 발동 (기획 px, 임시)
+BACKSTEP_DISTANCE = 200          # 도약 거리 (기획 px)
+BACKSTEP_COOLDOWN = 15.0
+BACKSTEP_FIRST_DELAY = 3.0       # 보스2 맵에 들어오고 첫 사용 가능까지 (임시)
+BACKSTEP_FRAME_COUNT = 8         # boss2_backstep.png: 0~1 웅크림 / 2~5 공중 / 6~7 착지
+BACKSTEP_FPS = 10                # 2프레임 0.2초 / 4프레임 0.4초 / 2프레임 0.2초
+BACKSTEP_AIR_START = 2
+BACKSTEP_AIR_END = 6             # 이 프레임 전까지 이동
+BACKSTEP_SIDE_ANGLES = (0, 45, -45, 90, -90)   # 뒤가 막히면 비스듬히 -> 옆으로 순서로 시도 (도)
+DUST_WIDTH, DUST_HEIGHT = 48, 24  # boss2_dust.png 6프레임 (마지막 칸은 비어 있음)
+DUST_FRAME_COUNT = 6
+DUST_FPS = 15
+DUST_ANCHOR_X = 17               # 칸 안 먼지 가운데 x (아래쪽이 바닥)
 
 # ---------------- 화살 (스킬 2 스프레드, 스킬 3 스나이핑) ----------------
 ARROW_SPEED = 1500               # 기획 px / 초
@@ -354,6 +371,12 @@ class Boss2:
         self.snipe_fire_sprite = pico2d.load_image(
             str(SPRITE_DIRECTORY / "boss2_snipe_fire.png")
         )
+        self.backstep_sprite = pico2d.load_image(
+            str(SPRITE_DIRECTORY / "boss2_backstep.png")
+        )
+        self.dust_image = pico2d.load_image(
+            str(SPRITE_DIRECTORY / "boss2_dust.png")
+        )
         self.aim_line_image = pico2d.load_image(
             str(SPRITE_DIRECTORY / "boss2_aim_line.png")
         )
@@ -383,6 +406,11 @@ class Boss2:
         self.snipe_angle = 0.0
         self.snipe_shots_fired = 0
         self.snipe_last_shot_at = 0.0
+        self.backstep_cooldown = BACKSTEP_FIRST_DELAY
+        self.backstep_from = (foot_x, foot_y)
+        self.backstep_to = (foot_x, foot_y)
+        self.dusts = []               # [x, y, 나이]
+        self._dust_flag = 0           # 백스텝 먼지: 0 아직 / 1 도약 먼지 냄 / 2 착지 먼지 냄
         self.arrows = []
         self.skill_gap = 0.0          # 다음 기술까지 남은 최소 간격
         self.last_skill = None        # 같은 패턴을 연달아 쓰지 않기 위해 기억
@@ -393,9 +421,11 @@ class Boss2:
         self.using_skill = True
         self.moving = False
 
-    def end_skill(self):
+    def end_skill(self, start_gap=True):
+        """start_gap=False: 백스텝처럼 '패턴 사이 공백'을 새로 시작하지 않는 이동 기술."""
         self.using_skill = False
-        self.skill_gap = BOSS2_SKILL_GAP
+        if start_gap:
+            self.skill_gap = BOSS2_SKILL_GAP
 
     # ---------- 크기 ----------
     @property
@@ -445,6 +475,10 @@ class Boss2:
         self.rain_cooldown = max(0.0, self.rain_cooldown - delta_time)
         self.spread_cooldown = max(0.0, self.spread_cooldown - delta_time)
         self.snipe_cooldown = max(0.0, self.snipe_cooldown - delta_time)
+        self.backstep_cooldown = max(0.0, self.backstep_cooldown - delta_time)
+        for dust in self.dusts:
+            dust[2] += delta_time
+        self.dusts = [d for d in self.dusts if d[2] < DUST_FRAME_COUNT / DUST_FPS]
         self.skill_gap = max(0.0, self.skill_gap - delta_time)
         for zone in self.rain_zones:
             zone.update(delta_time)
@@ -461,8 +495,79 @@ class Boss2:
             self._update_spread_cast(player, delta_time)
         elif self.casting == "snipe":
             self._update_snipe_cast(player, delta_time)
+        elif self.casting == "backstep":
+            self._update_backstep(delta_time)
+        elif not self.using_skill and self._backstep_wanted(player):
+            # 백스텝은 패턴 사이 공백과 상관없이 발동 (거리 유지용 이동 기술)
+            self._start_backstep(player)
         elif not self.using_skill and self.skill_gap == 0:
             self._choose_skill(player)
+
+    # ---------- 스킬 4. 백스텝 ----------
+    def _backstep_wanted(self, player):
+        if self.backstep_cooldown > 0:
+            return False
+        foot_x, foot_y = player.hitbox_center
+        distance = math.hypot(foot_x - self.x, foot_y - self.y)
+        return distance < BACKSTEP_TRIGGER_RANGE * self.map_scale
+
+    def _backstep_landing_ok(self, x, y):
+        radius = self.collision_radius
+        if self.floor_bounds is not None:
+            left, bottom, right, top = self.floor_bounds
+            if not (left + radius <= x <= right - radius and bottom + radius <= y <= top - radius):
+                return False
+        for obstacle in self.obstacles:
+            push_x, push_y = push_circle_out_of_box(x, y, radius, obstacle.get_bb())
+            if push_x or push_y:
+                return False
+        return True
+
+    def _start_backstep(self, player):
+        foot_x, foot_y = player.hitbox_center
+        away = math.atan2(self.y - foot_y, self.x - foot_x)   # 플레이어 반대쪽
+        distance = BACKSTEP_DISTANCE * self.map_scale
+        target = None
+        for side in BACKSTEP_SIDE_ANGLES:                      # 뒤가 막히면 비스듬히, 그다음 옆으로
+            angle = away + math.radians(side)
+            x = self.x + math.cos(angle) * distance
+            y = self.y + math.sin(angle) * distance
+            if self._backstep_landing_ok(x, y):
+                target = (x, y)
+                break
+        self.backstep_cooldown = BACKSTEP_COOLDOWN
+        if target is None:
+            # 물러날 곳이 없으면 바로 스프레드 애로우 (쿨타임이 돌았으면)
+            if self.spread_cooldown == 0 and self.skill_gap == 0:
+                self._start_spread_cast(player)
+                self.last_skill = "spread"
+            return
+        self.start_skill()
+        self.casting = "backstep"
+        self.cast_elapsed = 0.0
+        self.backstep_from = (self.x, self.y)
+        self.backstep_to = target
+        self._face(foot_x - self.x, foot_y - self.y)           # 플레이어를 바라본 채 뒤로 뜀
+        self._dust_flag = 0
+
+    def _update_backstep(self, delta_time):
+        self.cast_elapsed += delta_time
+        frame = self.cast_elapsed * BACKSTEP_FPS
+        air = (frame - BACKSTEP_AIR_START) / (BACKSTEP_AIR_END - BACKSTEP_AIR_START)
+        air = min(1.0, max(0.0, air))
+        from_x, from_y = self.backstep_from
+        to_x, to_y = self.backstep_to
+        self.x = from_x + (to_x - from_x) * air
+        self.y = from_y + (to_y - from_y) * air
+        if self._dust_flag == 0 and frame >= BACKSTEP_AIR_START:
+            self.dusts.append([from_x, from_y, 0.0])          # 도약 먼지
+            self._dust_flag = 1
+        if self._dust_flag == 1 and frame >= BACKSTEP_AIR_END:
+            self.dusts.append([to_x, to_y, 0.0])              # 착지 먼지
+            self._dust_flag = 2
+        if frame >= BACKSTEP_FRAME_COUNT:
+            self.casting = None
+            self.end_skill(start_gap=False)
 
     def _choose_skill(self, player):
         """쿨타임이 끝난 기술 중에서 무작위로 고른다. 같은 패턴은 연달아 쓰지 않는다
@@ -695,6 +800,9 @@ class Boss2:
             frame = self._spread_frame()
         elif self.casting == "snipe":
             sprite, frame = self._snipe_sprite_and_frame()
+        elif self.casting == "backstep":
+            sprite = self.backstep_sprite
+            frame = min(BACKSTEP_FRAME_COUNT - 1, int(self.cast_elapsed * BACKSTEP_FPS))
         elif self.moving:
             sprite = self.walk_sprite
             frame = (
@@ -723,6 +831,15 @@ class Boss2:
     def draw_ground_effects(self, camera_x=0, camera_y=0):
         for zone in self.rain_zones:
             zone.draw_ground(camera_x, camera_y)
+        scale = self.sprite_scale
+        for x, y, age in self.dusts:
+            frame = min(DUST_FRAME_COUNT - 1, int(age * DUST_FPS))
+            self.dust_image.clip_draw_to_origin(
+                frame * DUST_WIDTH, 0, DUST_WIDTH, DUST_HEIGHT,
+                x - DUST_ANCHOR_X * scale - camera_x,
+                y - scale - camera_y,
+                DUST_WIDTH * scale, DUST_HEIGHT * scale,
+            )
         if self.casting == "spread" and self.spread_fired_at is None:
             self._draw_spread_warning(camera_x, camera_y)
         if self.casting == "snipe" and self.snipe_shots_fired < 2:
