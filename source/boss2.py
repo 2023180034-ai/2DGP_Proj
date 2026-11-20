@@ -1,8 +1,8 @@
 """보스 2 (궁수)
 
 지금 구현된 것: 체력·피격, 이동 (플레이어를 바라보며 일정 거리를 유지하며 걷기),
-               스킬 1. 레인 샤워, 스킬 2. 스프레드 애로우, 패턴 고르기
-아직 없는 것: 스나이핑, 백스텝, 기둥 위 공격
+               스킬 1. 레인 샤워, 스킬 2. 스프레드 애로우, 스킬 3. 스나이핑, 패턴 고르기
+아직 없는 것: 백스텝, 기둥 위 공격
 
 [규칙] 기술(공격 패턴)을 쓰는 동안 보스는 반드시 멈춘다.
        -> 패턴을 시작할 때 start_skill(), 끝날 때 end_skill()을 부르면 그동안 걷기를 하지 않는다.
@@ -85,7 +85,26 @@ SPREAD_COOLDOWN = 13.0
 SPREAD_FIRST_DELAY = 3.0         # 보스2 맵에 들어오고 첫 사용 가능까지 (임시, 레인 샤워와 같게)
 SPREAD_DAMAGE = 50               # 한 발에
 
-# ---------------- 화살 (스킬 2, 이후 스킬 3에서도 사용) ----------------
+# ---------------- 스킬 3. 스나이핑 (보스 2 스킬 기획.pdf) ----------------
+# 차징 1.2초(붉은 직선이 플레이어를 따라다님) -> 고정 0.3초(선이 멈추고 밝아짐)
+# -> 1발(고정선) -> 0.25초 2발(같은 선) -> 0.75초 3발(그 순간 플레이어 위치로 다시 조준)
+SNIPE_CHARGE_DURATION = 1.2
+SNIPE_LOCK_DURATION = 0.3
+SNIPE_SHOT_TIMES = (0.0, 0.25, 0.75)   # 고정이 끝난 뒤 각 발 발사 시각
+SNIPE_DAMAGES = (60, 60, 120)
+SNIPE_COOLDOWN = 9.0
+SNIPE_FIRST_DELAY = 3.0          # 보스2 맵에 들어오고 첫 사용 가능까지 (임시, 다른 기술과 같게)
+SNIPE_ARROW_SPEED = 3000         # 기획 px / 초 (스프레드 화살의 2배)
+SNIPE_ARROW_RANGE = 2400         # 기획 px (조준선 길이와 같음)
+SNIPE_CHARGE_INTRO_FRAMES = 2    # boss2_snipe_charge.png: 0~1 당기며 자세 낮춤 (한 번)
+SNIPE_CHARGE_INTRO_FPS = 6
+SNIPE_CHARGE_LOOP_START = 2      # 2~5 반복 (화살촉이 붉게 빛남)
+SNIPE_CHARGE_LOOP_COUNT = 4
+SNIPE_CHARGE_LOOP_FPS = 8
+SNIPE_FIRE_FRAME_COUNT = 4       # boss2_snipe_fire.png: 0 발사 / 1 반동 / 2~3 다음 화살 당김 (한 발마다)
+SNIPE_FIRE_FPS = 16              # 4프레임 = 0.25초
+
+# ---------------- 화살 (스킬 2 스프레드, 스킬 3 스나이핑) ----------------
 ARROW_SPEED = 1500               # 기획 px / 초
 ARROW_RANGE = 1800               # 기획 px (예고선 길이와 같음)
 ARROW_WIDTH, ARROW_HEIGHT = 32, 8  # boss2_arrow.png (오른쪽을 향함)
@@ -102,15 +121,25 @@ BOSS2_SKILL_GAP = 4.0            # 기술이 끝나고 다음 기술까지 최�
 SPRITE_DIRECTORY = Path(__file__).resolve().parent.parent / "sprites" / "boss2"
 
 
+ARROW_KINDS = {
+    # 이름: (그림 파일, 칸 가로, 칸 세로, 화살촉 x, 프레임 수(세로로 쌓임), 깜빡임 fps)
+    "normal": ("boss2_arrow.png", 32, 8, 31, 1, 0),
+    "snipe": ("boss2_snipe_arrow.png", 48, 12, 47, 3, 20),   # 붉은 꼬리가 깜빡이는 빠른 화살
+}
+
+
 class Arrow:
     """곧게 날아가는 화살 (바닥 좌표로 이동·판정, 그릴 때만 높이를 더함)."""
 
-    image = None
+    images = {}
 
     def __init__(self, x, y, angle, damage, map_scale, start_height, end_height,
-                 obstacles=(), floor_bounds=None, speed=ARROW_SPEED, max_distance=ARROW_RANGE):
-        if Arrow.image is None:
-            Arrow.image = pico2d.load_image(str(SPRITE_DIRECTORY / "boss2_arrow.png"))
+                 obstacles=(), floor_bounds=None, speed=ARROW_SPEED, max_distance=ARROW_RANGE,
+                 kind="normal"):
+        if kind not in Arrow.images:
+            Arrow.images[kind] = pico2d.load_image(str(SPRITE_DIRECTORY / ARROW_KINDS[kind][0]))
+        self.kind = kind
+        self.age = 0.0
         self.x, self.y = x, y
         self.angle = angle
         self.direction_x, self.direction_y = math.cos(angle), math.sin(angle)
@@ -128,6 +157,7 @@ class Arrow:
     def update(self, delta_time):
         if not self.alive:
             return
+        self.age += delta_time
         step = self.speed * delta_time
         self.x += self.direction_x * step
         self.y += self.direction_y * step
@@ -154,16 +184,18 @@ class Arrow:
         if not self.alive:
             return
         scale = EFFECT_SCALE * self.map_scale
+        _, width, height_px, tip_x, frame_count, blink_fps = ARROW_KINDS[self.kind]
+        frame = int(self.age * blink_fps) % frame_count if blink_fps else 0
         # 활 높이에서 나가서, 날아가며 플레이어 몸 높이로 내려옴 (보이는 것만, 판정은 바닥)
         blend = min(1.0, self.traveled / (300 * self.map_scale))
         height = self.start_height + (self.end_height - self.start_height) * blend
-        tip_to_center = (ARROW_TIP_X - ARROW_WIDTH / 2) * scale
-        Arrow.image.clip_composite_draw(
-            0, 0, ARROW_WIDTH, ARROW_HEIGHT,
+        tip_to_center = (tip_x - width / 2) * scale
+        Arrow.images[self.kind].clip_composite_draw(
+            0, (frame_count - 1 - frame) * height_px, width, height_px,
             self.angle, "",
             self.x - self.direction_x * tip_to_center - camera_x,
             self.y + height - self.direction_y * tip_to_center - camera_y,
-            ARROW_WIDTH * scale, ARROW_HEIGHT * scale,
+            width * scale, height_px * scale,
         )
 
 
@@ -316,6 +348,12 @@ class Boss2:
         self.shoot_sprite = pico2d.load_image(
             str(SPRITE_DIRECTORY / "boss2_shoot.png")
         )
+        self.snipe_charge_sprite = pico2d.load_image(
+            str(SPRITE_DIRECTORY / "boss2_snipe_charge.png")
+        )
+        self.snipe_fire_sprite = pico2d.load_image(
+            str(SPRITE_DIRECTORY / "boss2_snipe_fire.png")
+        )
         self.aim_line_image = pico2d.load_image(
             str(SPRITE_DIRECTORY / "boss2_aim_line.png")
         )
@@ -341,6 +379,10 @@ class Boss2:
         self.spread_cooldown = SPREAD_FIRST_DELAY
         self.spread_angle = 0.0
         self.spread_fired_at = None
+        self.snipe_cooldown = SNIPE_FIRST_DELAY
+        self.snipe_angle = 0.0
+        self.snipe_shots_fired = 0
+        self.snipe_last_shot_at = 0.0
         self.arrows = []
         self.skill_gap = 0.0          # 다음 기술까지 남은 최소 간격
         self.last_skill = None        # 같은 패턴을 연달아 쓰지 않기 위해 기억
@@ -402,6 +444,7 @@ class Boss2:
     def _update_skills(self, player, delta_time):
         self.rain_cooldown = max(0.0, self.rain_cooldown - delta_time)
         self.spread_cooldown = max(0.0, self.spread_cooldown - delta_time)
+        self.snipe_cooldown = max(0.0, self.snipe_cooldown - delta_time)
         self.skill_gap = max(0.0, self.skill_gap - delta_time)
         for zone in self.rain_zones:
             zone.update(delta_time)
@@ -416,6 +459,8 @@ class Boss2:
             self._update_rain_cast(player, delta_time)
         elif self.casting == "spread":
             self._update_spread_cast(player, delta_time)
+        elif self.casting == "snipe":
+            self._update_snipe_cast(player, delta_time)
         elif not self.using_skill and self.skill_gap == 0:
             self._choose_skill(player)
 
@@ -427,6 +472,8 @@ class Boss2:
             ready.append("rain")
         if self.spread_cooldown == 0:
             ready.append("spread")
+        if self.snipe_cooldown == 0:
+            ready.append("snipe")
         if len(ready) > 1 and self.last_skill in ready:
             ready.remove(self.last_skill)
         if not ready:
@@ -434,8 +481,10 @@ class Boss2:
         skill = random.choice(ready)
         if skill == "rain":
             self._start_rain_cast()
-        else:
+        elif skill == "spread":
             self._start_spread_cast(player)
+        else:
+            self._start_snipe_cast(player)
         self.last_skill = skill
 
     def _start_spread_cast(self, player):
@@ -474,6 +523,68 @@ class Boss2:
                 start_height, end_height,
                 obstacles=self.obstacles, floor_bounds=self.floor_bounds,
             ))
+
+    def _aim_at(self, player):
+        foot_x, foot_y = player.hitbox_center
+        dx, dy = foot_x - self.x, foot_y - self.y
+        self.snipe_angle = math.atan2(dy, dx)
+        self._face(dx, dy)
+
+    def _start_snipe_cast(self, player):
+        self.start_skill()             # 쏘는 동안 멈춤
+        self.casting = "snipe"
+        self.cast_elapsed = 0.0
+        self.snipe_shots_fired = 0
+        self.snipe_cooldown = SNIPE_COOLDOWN
+        self._aim_at(player)
+
+    def _update_snipe_cast(self, player, delta_time):
+        self.cast_elapsed += delta_time
+        if self.cast_elapsed < SNIPE_CHARGE_DURATION:
+            self._aim_at(player)       # 차징 동안 조준선이 플레이어를 따라다님
+        first_shot_at = SNIPE_CHARGE_DURATION + SNIPE_LOCK_DURATION
+        while self.snipe_shots_fired < len(SNIPE_SHOT_TIMES):
+            index = self.snipe_shots_fired
+            if self.cast_elapsed < first_shot_at + SNIPE_SHOT_TIMES[index]:
+                break
+            if index == len(SNIPE_SHOT_TIMES) - 1:
+                self._aim_at(player)   # 3발째: 그 순간 플레이어 위치로 다시 조준
+            self._fire_snipe(player, SNIPE_DAMAGES[index])
+            self.snipe_shots_fired += 1
+            self.snipe_last_shot_at = self.cast_elapsed
+        if (
+            self.snipe_shots_fired == len(SNIPE_SHOT_TIMES)
+            and self.cast_elapsed - self.snipe_last_shot_at
+            >= SNIPE_FIRE_FRAME_COUNT / SNIPE_FIRE_FPS
+        ):
+            self.casting = None
+            self.end_skill()
+
+    def _fire_snipe(self, player, damage):
+        self.arrows.append(Arrow(
+            self.x, self.y, self.snipe_angle, damage, self.map_scale,
+            BOW_HEIGHT * self.sprite_scale,
+            player.y - player.hitbox_center[1],
+            obstacles=self.obstacles, floor_bounds=self.floor_bounds,
+            speed=SNIPE_ARROW_SPEED, max_distance=SNIPE_ARROW_RANGE,
+            kind="snipe",
+        ))
+
+    def _snipe_sprite_and_frame(self):
+        if self.snipe_shots_fired == 0:
+            intro = SNIPE_CHARGE_INTRO_FRAMES / SNIPE_CHARGE_INTRO_FPS
+            if self.cast_elapsed < intro:
+                frame = int(self.cast_elapsed * SNIPE_CHARGE_INTRO_FPS)
+            else:
+                frame = SNIPE_CHARGE_LOOP_START + int(
+                    (self.cast_elapsed - intro) * SNIPE_CHARGE_LOOP_FPS
+                ) % SNIPE_CHARGE_LOOP_COUNT
+            return self.snipe_charge_sprite, frame
+        frame = min(
+            SNIPE_FIRE_FRAME_COUNT - 1,
+            int((self.cast_elapsed - self.snipe_last_shot_at) * SNIPE_FIRE_FPS),
+        )
+        return self.snipe_fire_sprite, frame
 
     def _spread_frame(self):
         if self.spread_fired_at is None:
@@ -582,6 +693,8 @@ class Boss2:
         elif self.casting == "spread":
             sprite = self.shoot_sprite
             frame = self._spread_frame()
+        elif self.casting == "snipe":
+            sprite, frame = self._snipe_sprite_and_frame()
         elif self.moving:
             sprite = self.walk_sprite
             frame = (
@@ -612,6 +725,23 @@ class Boss2:
             zone.draw_ground(camera_x, camera_y)
         if self.casting == "spread" and self.spread_fired_at is None:
             self._draw_spread_warning(camera_x, camera_y)
+        if self.casting == "snipe" and self.snipe_shots_fired < 2:
+            self._draw_snipe_line(camera_x, camera_y)
+
+    def _draw_snipe_line(self, camera_x, camera_y):
+        """스나이핑 조준선 (바닥, 보스 발에서 시작). 차징 동안 흐리게 따라다니고, 고정되면 밝아짐.
+        1·2발이 같은 선으로 나가므로 2발째를 쏠 때까지 보여 준다 (3발째는 예고 없이 다시 조준)."""
+        locked = self.cast_elapsed >= SNIPE_CHARGE_DURATION
+        bottom = AIM_LINE_LOCKED_BOTTOM if locked else AIM_LINE_WARNING_BOTTOM
+        length = SNIPE_ARROW_RANGE * self.map_scale
+        thickness = AIM_LINE_HEIGHT * EFFECT_SCALE * self.map_scale
+        self.aim_line_image.clip_composite_draw(
+            0, bottom, AIM_LINE_WIDTH, AIM_LINE_HEIGHT,
+            self.snipe_angle, "",
+            self.x + math.cos(self.snipe_angle) * length / 2 - camera_x,
+            self.y + math.sin(self.snipe_angle) * length / 2 - camera_y,
+            length, thickness,
+        )
 
     def _draw_spread_warning(self, camera_x, camera_y):
         """바닥에 부채꼴 예고선 10줄 (보스 발에서 시작, 화살이 실제로 지나갈 선)."""
