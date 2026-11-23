@@ -756,42 +756,43 @@ class Boss:
         )
 
     def resolve_player_collision(self, player, previous_x, previous_y):
-        move_x = player.x - previous_x
-        move_y = player.y - previous_y
-        move_length_squared = move_x * move_x + move_y * move_y
-        if move_length_squared:
-            closest_t = (
-                (self.x - previous_x) * move_x
-                + (self.y - previous_y) * move_y
-            ) / move_length_squared
+        """플레이어가 보스와 겹치면 밀어낸다.
+
+        이동을 마친 위치에서 밀어내므로, 맞닿은 채로 옆으로 미끄러지거나 떨어질 수 있다.
+        (이동 전 위치로 되돌리면 맞닿은 상태에서 멀어지는 이동까지 취소되어 끼게 된다)
+        """
+        minimum = self.collision_radius + player.collision_radius
+        start_x, start_y = previous_x - self.x, previous_y - self.y
+        end_x, end_y = player.x - self.x, player.y - self.y
+        move_x, move_y = end_x - start_x, end_y - start_y
+        move_squared = move_x * move_x + move_y * move_y
+        offset_x, offset_y = end_x, end_y
+        if move_squared and start_x * end_x + start_y * end_y < 0:
+            # 빠른 이동(구르기)으로 보스 반대편까지 넘어갔을 때만 가장 가까웠던 지점에서 막는다.
+            closest_t = -(start_x * move_x + start_y * move_y) / move_squared
             closest_t = min(max(closest_t, 0), 1)
-        else:
-            closest_t = 0
-
-        closest_x = previous_x + move_x * closest_t
-        closest_y = previous_y + move_y * closest_t
-        offset_x = closest_x - self.x
-        offset_y = closest_y - self.y
-        minimum_distance = self.collision_radius + player.collision_radius
-        distance = (offset_x * offset_x + offset_y * offset_y) ** 0.5
-        if distance >= minimum_distance:
+            offset_x = start_x + move_x * closest_t
+            offset_y = start_y + move_y * closest_t
+        distance = math.hypot(offset_x, offset_y)
+        if distance >= minimum:
             return
+        if distance < 1e-6:
+            offset_x, offset_y = start_x, start_y
+            distance = math.hypot(offset_x, offset_y)
+        if distance < 1e-6:
+            offset_x, offset_y, distance = 0, -1, 1
+        player.x = self.x + offset_x / distance * minimum
+        player.y = self.y + offset_y / distance * minimum
 
-        if distance == 0:
-            offset_x = previous_x - self.x
-            offset_y = previous_y - self.y
-            distance = (offset_x * offset_x + offset_y * offset_y) ** 0.5
-            if distance == 0:
-                offset_x = -move_x
-                offset_y = -move_y
-                distance = (offset_x * offset_x + offset_y * offset_y) ** 0.5
-            if distance == 0:
-                offset_x = 0
-                offset_y = -1
-                distance = 1
-
-        player.x = self.x + offset_x / distance * minimum_distance
-        player.y = self.y + offset_y / distance * minimum_distance
+        # 맵 밖으로 밀렸으면 안으로 되돌리고, 벽과 보스 사이에 끼면 보스가 물러난다.
+        player.clamp_to_world()
+        gap_x, gap_y = self.x - player.x, self.y - player.y
+        gap = math.hypot(gap_x, gap_y)
+        if 1e-6 < gap < minimum - 1e-6:
+            self.x, self.y = self._clamp_to_world(
+                player.x + gap_x / gap * minimum,
+                player.y + gap_y / gap * minimum,
+            )
 
     def draw(self, camera_x=0, camera_y=0):
         screen_scale = self.movement_scale * SPRITE_SCALE

@@ -421,6 +421,14 @@ class Player:
                 self.skill_elapsed = SKILL_FRAME_COUNT / SKILL_ANIMATION_FPS
                 self.skill_attacking = False
 
+        self.clamp_to_world()
+        self.animation_time += delta_time
+
+    def clamp_to_world(self):
+        """맵 경계·벽 안으로 위치를 되돌린다."""
+        screen_scale = (
+            pico2d.get_canvas_height() / BASE_SCREEN_HEIGHT * self.world_scale
+        )
         player_width = FRAME_WIDTH * screen_scale
         player_height = FRAME_HEIGHT * screen_scale
         max_y = self.world_height - player_height / 2
@@ -437,7 +445,6 @@ class Player:
         )
         if self.floor_bounds is not None:
             self._clamp_to_floor(screen_scale)
-        self.animation_time += delta_time
 
     def _clamp_to_floor(self, screen_scale):
         """발(히트박스 원)이 바닥 범위 밖(벽)으로 나가지 않게 한다."""
