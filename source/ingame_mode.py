@@ -16,10 +16,16 @@ import direction as dirs
 import game_framework
 from game_over import GameOverUI
 from gold_display import GoldDisplay
+from hit_effect import HitEffect
 from hp_bar import BossHpBar, PlayerHpBar
 from map_select_mode import MapSelectMode
 from pillar import PILLAR_POSITIONS, Pillar
-from player import BASE_SCREEN_HEIGHT, SKILL_COOLDOWN, Player
+from player import (
+    BASE_SCREEN_HEIGHT,
+    SKILL_COOLDOWN,
+    SKILL_HIT_FRAMES,
+    Player,
+)
 from skill_hud import SkillHud
 from status_window import StatusWindow
 from upgrade_window import UpgradeWindow
@@ -98,6 +104,8 @@ class IngameMode(game_framework.Mode):
         floor_bounds = None
         boss = None
         self.pillars = []
+        self.hit_effects = []
+        HitEffect.zoom = canvas_height / BASE_SCREEN_HEIGHT * character_zoom
         self.boss2 = None
         if map_id == "boss2":
             floor_bounds = tuple(value * unit for value in BOSS2_FLOOR)
@@ -207,12 +215,14 @@ class IngameMode(game_framework.Mode):
             # 사망 화면 동안 게임은 멈추고, 사망 화면과 골드 표시만 움직인다.
             self.game_over.update()
             self.gold_ui.update()
+            self._update_hit_effects()
             return
 
         player = self.player
         boss = self.boss
         previous_player_x = player.x
         previous_player_y = player.y
+        previous_player_hp = player.hp
         if not player.is_dead:
             player.update(delta_time)
         for pillar in self.pillars:
@@ -247,6 +257,11 @@ class IngameMode(game_framework.Mode):
             )
             if not boss.is_dead:
                 self._apply_boss_attacks(boss, player)
+
+        if player.hp < previous_player_hp:
+            # 어떤 공격이든 체력이 깎이면 플레이어 몸 가운데에 피격 이펙트
+            self.hit_effects.append(HitEffect(player.x, player.y, kind="player"))
+        self._update_hit_effects()
 
         active_boss = boss if boss is not None else boss2
         if active_boss is not None:
@@ -286,8 +301,28 @@ class IngameMode(game_framework.Mode):
         player.x += push_x
         player.y += push_y
 
-    def _damage_boss(self, boss, amount):
-        self.run_damage += boss.take_damage(amount)
+    def _update_hit_effects(self):
+        for effect in self.hit_effects:
+            effect.update()
+        self.hit_effects = [e for e in self.hit_effects if not e.done]
+
+    def _damage_boss(self, boss, amount, big_effect=False):
+        dealt = boss.take_damage(amount)
+        self.run_damage += dealt
+        if dealt:
+            x, y = self._boss_hit_point(boss)
+            self.hit_effects.append(HitEffect(x, y, big=big_effect))
+
+    def _boss_hit_point(self, boss):
+        """보스가 맞은 지점: 보스 몸에서 플레이어 쪽 (보스2는 발 위치라 칼 높이만큼 올림)."""
+        player = self.player
+        on_foot = hasattr(boss, "foot_position")
+        from_x, from_y = player.hitbox_center if on_foot else (player.x, player.y)
+        dx, dy = from_x - boss.x, from_y - boss.y
+        distance = (dx * dx + dy * dy) ** 0.5 or 1
+        inset = min(distance, boss.collision_radius * 0.6)
+        height = player.y - from_y
+        return boss.x + dx / distance * inset, boss.y + dy / distance * inset + height
 
     def _settle_run(self):
         """도전이 끝나면(플레이어 사망 또는 보스 처치) 입힌 피해를 골드로 적립."""
@@ -309,8 +344,23 @@ class IngameMode(game_framework.Mode):
             ):
                 pillar.last_attack_id = player.attack_id
                 pillar.hit(player.attack_damage)
+                self._add_pillar_hit_effect(pillar)
             if skill_hit_events:
                 pillar.hit(player.skill_damage_per_hit * skill_hit_events)
+                self._add_pillar_hit_effect(pillar)
+
+    def _add_pillar_hit_effect(self, pillar):
+        """기둥 받침에서 플레이어 발과 가장 가까운 점, 칼 높이에 돌 조각 이펙트."""
+        player = self.player
+        foot_x, foot_y = player.hitbox_center
+        left, bottom, right, top = pillar.get_bb()
+        self.hit_effects.append(
+            HitEffect(
+                min(max(foot_x, left), right),
+                min(max(foot_y, bottom), top) + player.y - foot_y,
+                kind="stone",
+            )
+        )
 
     def _apply_player_attacks(self, player, boss, skill_hit_events):
         if boss.is_dead or player.is_dead or boss.is_airborne:
@@ -322,6 +372,7 @@ class IngameMode(game_framework.Mode):
             self._damage_boss(
                 boss,
                 player.skill_damage_per_hit * skill_hit_events,
+                big_effect=player.skill_hit_count == len(SKILL_HIT_FRAMES),
             )
 
     @staticmethod
@@ -394,6 +445,12 @@ class IngameMode(game_framework.Mode):
             self.boss.draw_slam_effects(self.camera.x, self.camera.y)
         if self.boss2 is not None:
             self.boss2.draw_air_effects(self.camera.x, self.camera.y)
+        camera_x, camera_y = self.camera.x, self.camera.y
+        HitEffect.to_screen = staticmethod(
+            lambda x, y: (x - camera_x, y - camera_y)
+        )
+        for effect in self.hit_effects:
+            effect.draw()
         self.player_hp_bar.draw()
         self.skill_hud.draw()
         if self.boss_hp_bar is not None:
