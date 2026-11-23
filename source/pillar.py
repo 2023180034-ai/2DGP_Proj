@@ -19,13 +19,16 @@
 """
 from pathlib import Path
 
-from pico2d import load_image
+from pico2d import draw_rectangle, load_image
 
 import game_framework
 
 IMAGE_DIR = str(Path(__file__).resolve().parent.parent / 'sprites' / 'map') + '/'
 SCALE = 3
 HP = 100                         # 기둥 체력 (플레이어 공격 피해만큼 닳음, 1/3씩 잃을 때마다 금이 커짐)
+HP_BAR_TIME = 7.0                 # 마지막으로 맞은 뒤 체력바가 보이는 시간 (초)
+HP_BAR_WIDTH, HP_BAR_HEIGHT = 132, 14  # 체력바 크기 (기획 px, 기둥 머리 폭과 비슷하게)
+HP_BAR_BOTTOM = 96 * SCALE        # 바닥에서 체력바 아래까지 높이 (기둥 머리 바로 위)
 BREAK_FPS = 14                    # 부서지는 애니메이션 속도 (10프레임 약 0.7초)
 SUMMON_FPS = 14                   # 소환 애니메이션 속도 (14프레임 약 1초, 앞 4프레임이 예고)
 SUMMON_SOLID = 8                  # 소환 중 이 프레임부터 충돌이 생김
@@ -58,6 +61,7 @@ class Pillar:
         self.hp = HP
         self.state = 'summon' if summon else 'stand'     # (summon ->) stand -> breaking -> broken
         self.frame = 0.0
+        self.hp_bar_time = 0.0             # 체력바가 보일 남은 시간 (처음엔 안 보임)
         self.last_attack_id = 0            # 마지막으로 맞은 휘두르기 번호 (한 번 휘두를 때 한 번만 맞음)
 
     @property
@@ -73,6 +77,7 @@ class Pillar:
         if self.state != 'stand':
             return False
         self.hp = max(0, self.hp - damage)
+        self.hp_bar_time = HP_BAR_TIME
         if self.hp <= 0:
             self.state = 'breaking'
             self.frame = 0.0
@@ -80,6 +85,7 @@ class Pillar:
         return False
 
     def update(self):
+        self.hp_bar_time = max(0.0, self.hp_bar_time - game_framework.frame_time)
         if self.state == 'summon':
             self.frame += SUMMON_FPS * game_framework.frame_time
             if self.frame >= 14:
@@ -104,6 +110,22 @@ class Pillar:
             Pillar.image_break.clip_draw_to_origin(f * CW, 0, CW, CH, left, bottom, CW * s, CH * s)
         else:
             Pillar.image_broken.draw_to_origin(left, bottom, CW * s, CH * s)
+
+    def draw_hp_bar(self):
+        """맞은 뒤 HP_BAR_TIME 동안 기둥 머리 위에 빨간 체력바 (캐릭터보다 나중에 그림)"""
+        if not self.alive or self.hp_bar_time <= 0:
+            return
+        sx, sy = Pillar.to_screen(self.x, self.y)
+        z = Pillar.zoom
+        left = round(sx - HP_BAR_WIDTH * z / 2)
+        right = round(sx + HP_BAR_WIDTH * z / 2)
+        bottom = round(sy + HP_BAR_BOTTOM * z)
+        top = round(bottom + HP_BAR_HEIGHT * z)
+        draw_rectangle(left - 3, bottom - 3, right + 3, top + 3, 16, 14, 20, 255, True)
+        draw_rectangle(left, bottom, right, top, 62, 22, 26, 255, True)
+        fill = left + round((right - left) * self.hp / HP)
+        if fill > left:
+            draw_rectangle(left, bottom, fill, top, 210, 40, 40, 255, True)
 
     def get_arrow_bb(self):
         """화살을 막는 범위. 무너지기 시작하면 화살은 그대로 지나감"""

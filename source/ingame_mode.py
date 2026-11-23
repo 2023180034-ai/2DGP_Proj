@@ -26,6 +26,7 @@ from upgrade_window import UpgradeWindow
 from window_modes import StatusMode, UpgradeMode
 
 
+START_MAP = "boss2"  # 게임을 켜면 시작하는 맵 (보스2 테스트 중, 원래는 "boss1"). 다른 맵은 M 키로
 CAMERA_ZOOM = 1.15
 # 보스2 맵은 경기장이 넓어서 맵(카메라)과 캐릭터 배율을 따로 둔다.
 # - BOSS2_CAMERA_ZOOM: 맵·기둥·바닥 범위·보스2 기획 거리 수치 배율 (작을수록 경기장이 더 넓게 보임)
@@ -69,7 +70,7 @@ class IngameMode(game_framework.Mode):
         self.upgrade_window = UpgradeWindow()
         self.game_over = GameOverUI()
         self.skill_hud = SkillHud("slash", cooldown=SKILL_COOLDOWN, key_label="X")
-        self.reset_map("boss1")  # 게임은 보스1 맵에서 시작 (테스트 맵은 M 키로)
+        self.reset_map(START_MAP)
 
     def reset_map(self, map_id):
         background = pico2d.load_image(str(MAP_IMAGE_PATHS[map_id]))
@@ -188,7 +189,7 @@ class IngameMode(game_framework.Mode):
         """사망 화면 버튼. 사망 중에는 플레이어 조작과 맵 선택(M)을 막는다."""
         result = self.game_over.handle_event(event)
         if result == "restart":
-            self.reset_map("boss1")
+            self.reset_map(self.current_map_id)  # 죽은 맵에서 처음부터 다시
         elif result == "upgrade":
             game_framework.push_mode(UpgradeMode(self))
         elif result == "quit":
@@ -296,6 +297,7 @@ class IngameMode(game_framework.Mode):
         self.gold_ui.add(self.run_damage * self.player.gold_rate)
 
     def _apply_player_attacks_to_pillars(self, player, skill_hit_events):
+        """기둥 피해. 보스와 겹쳐 있으면 둘 다 맞고, 기둥 피해는 골드로 치지 않는다."""
         if player.is_dead:
             return
         for pillar in self.pillars:
@@ -368,6 +370,8 @@ class IngameMode(game_framework.Mode):
         )
         for _, draw in sorted(drawables, key=lambda item: -item[0]):
             draw()
+        for pillar in self.pillars:
+            pillar.draw_hp_bar()
 
     def draw(self):
         canvas_width = pico2d.get_canvas_width()
