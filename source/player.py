@@ -104,6 +104,7 @@ class Player:
         self.y = self.world_height / 2 if spawn_y is None else spawn_y
         self.direction = direction
         self.apply_stats({})
+        self.attack_id = 0  # 기본 공격을 휘두를 때마다 1씩 증가
         self.pressed_keys = []
         self.roll_key_held = False
         self.attack_key_held = False
@@ -215,7 +216,12 @@ class Player:
 
     @property
     def attack_hit_active(self):
-        if not self.attacking or self.attack_hit_applied:
+        return self.attack_frame_active and not self.attack_hit_applied
+
+    @property
+    def attack_frame_active(self):
+        """보스를 이미 맞혔는지와 상관없이, 지금이 판정 프레임인지."""
+        if not self.attacking:
             return False
         frame = int(self.attack_elapsed * ATTACK_ANIMATION_FPS)
         return (
@@ -252,6 +258,25 @@ class Player:
         )
         return (
             0 < distance <= max_distance
+            and dx * direction_x + dy * direction_y >= distance * 0.5
+        )
+
+    def attack_reaches_box(self, box):
+        """기본 공격·스킬 범위가 사각형(기둥 받침)에 닿는지: 발에서 가장 가까운 점으로 판정."""
+        left, bottom, right, top = box
+        if left == right:
+            return False
+        direction_x, direction_y = dirs.VECTORS[self.direction]
+        foot_x, foot_y = self.hitbox_center
+        dx = min(max(foot_x, left), right) - foot_x
+        dy = min(max(foot_y, bottom), top) - foot_y
+        distance = math.hypot(dx, dy)
+        screen_scale = (
+            pico2d.get_canvas_height() / BASE_SCREEN_HEIGHT * self.world_scale
+        )
+        reach = self.collision_radius + PLAYER_ATTACK_EXTRA_RANGE * screen_scale
+        return (
+            0 < distance <= reach
             and dx * direction_x + dy * direction_y >= distance * 0.5
         )
 
@@ -310,6 +335,7 @@ class Player:
                 self.direction = direction
 
         self.attacking = True
+        self.attack_id += 1
         self.attack_elapsed = 0
         self.attack_hit_applied = False
 

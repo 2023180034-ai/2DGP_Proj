@@ -188,7 +188,7 @@ class Arrow:
                 self.alive = False          # 성벽에 막힘
                 return
         for obstacle in self.obstacles:
-            left, bottom, right, top = obstacle.get_bb()
+            left, bottom, right, top = obstacle.get_arrow_bb()
             if left < self.x < right and bottom < self.y < top:
                 self.alive = False          # 기둥에 막힘
                 return

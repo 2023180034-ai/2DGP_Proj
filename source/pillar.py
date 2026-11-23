@@ -12,7 +12,7 @@
     pillars = [Pillar(x, y) for x, y in PILLAR_POSITIONS]
     for p in pillars: game_world.add_object(p, 1)
 
-    p.hit()                 # 폭탄에 맞음 -> 금 -> 더 큰 금 -> 부서짐
+    p.hit(damage)           # 피해를 받음 -> 금 -> 더 큰 금 -> 부서짐
     p.alive                 # 서 있는지 (보스가 올라설 수 있는지)
     p.top()                 # 보스가 올라설 위치 (발 좌표)
     Pillar(x, y, summon=True)  # 땅에서 솟아오르며 등장 (보스가 새로 소환할 때)
@@ -25,7 +25,7 @@ import game_framework
 
 IMAGE_DIR = str(Path(__file__).resolve().parent.parent / 'sprites' / 'map') + '/'
 SCALE = 3
-HP = 3                            # TODO: 폭탄 몇 번에 부서질지 (3 = 금 -> 큰 금 -> 부서짐)
+HP = 100                         # 기둥 체력 (플레이어 공격 피해만큼 닳음, 1/3씩 잃을 때마다 금이 커짐)
 BREAK_FPS = 14                    # 부서지는 애니메이션 속도 (10프레임 약 0.7초)
 SUMMON_FPS = 14                   # 소환 애니메이션 속도 (14프레임 약 1초, 앞 4프레임이 예고)
 SUMMON_SOLID = 8                  # 소환 중 이 프레임부터 충돌이 생김
@@ -58,6 +58,7 @@ class Pillar:
         self.hp = HP
         self.state = 'summon' if summon else 'stand'     # (summon ->) stand -> breaking -> broken
         self.frame = 0.0
+        self.last_attack_id = 0            # 마지막으로 맞은 휘두르기 번호 (한 번 휘두를 때 한 번만 맞음)
 
     @property
     def alive(self):
@@ -67,11 +68,11 @@ class Pillar:
         """보스가 올라설 발 위치. 보스는 기둥보다 나중에 그려야 위에 서 있는 것처럼 보임"""
         return self.x, self.y + TOP_HEIGHT * Pillar.zoom
 
-    def hit(self, damage=1):
-        """폭탄에 맞음. 부서지기 시작하면 True"""
+    def hit(self, damage):
+        """피해를 받음. 부서지기 시작하면 True"""
         if self.state != 'stand':
             return False
-        self.hp -= damage
+        self.hp = max(0, self.hp - damage)
         if self.hp <= 0:
             self.state = 'breaking'
             self.frame = 0.0
@@ -104,11 +105,15 @@ class Pillar:
         else:
             Pillar.image_broken.draw_to_origin(left, bottom, CW * s, CH * s)
 
+    def get_arrow_bb(self):
+        """화살을 막는 범위. 무너지기 시작하면 화살은 그대로 지나감"""
+        if self.state in ('breaking', 'broken'):
+            return 0, 0, 0, 0
+        return self.get_bb()
+
     def get_bb(self):
-        """서 있는 동안만 막힘 (받침 크기). 부서지면 지나갈 수 있음"""
+        """걸어서 못 지나가는 범위 (받침 크기). 부서진 뒤에도 잔해가 남아 계속 막힘"""
         z = Pillar.zoom
-        if self.state == 'summon' and self.frame >= SUMMON_SOLID:
-            return self.x - 60 * z, self.y, self.x + 60 * z, self.y + 54 * z
-        if self.state != 'stand':
+        if self.state == 'summon' and self.frame < SUMMON_SOLID:
             return 0, 0, 0, 0
         return self.x - 60 * z, self.y, self.x + 60 * z, self.y + 54 * z

@@ -222,7 +222,9 @@ class IngameMode(game_framework.Mode):
             if not boss2.is_dead:
                 boss2.update(player, delta_time)
             self._resolve_boss2_collision(player, boss2)
-            self._apply_player_attacks(player, boss2)
+            skill_hit_events = player.consume_skill_hit_events()
+            self._apply_player_attacks(player, boss2, skill_hit_events)
+            self._apply_player_attacks_to_pillars(player, skill_hit_events)
             if not boss2.is_dead:
                 self._apply_boss2_attacks(boss2, player)
 
@@ -239,7 +241,9 @@ class IngameMode(game_framework.Mode):
                     previous_player_x,
                     previous_player_y,
                 )
-            self._apply_player_attacks(player, boss)
+            self._apply_player_attacks(
+                player, boss, player.consume_skill_hit_events()
+            )
             if not boss.is_dead:
                 self._apply_boss_attacks(boss, player)
 
@@ -291,8 +295,22 @@ class IngameMode(game_framework.Mode):
         self.run_settled = True
         self.gold_ui.add(self.run_damage * self.player.gold_rate)
 
-    def _apply_player_attacks(self, player, boss):
-        skill_hit_events = player.consume_skill_hit_events()
+    def _apply_player_attacks_to_pillars(self, player, skill_hit_events):
+        if player.is_dead:
+            return
+        for pillar in self.pillars:
+            if not pillar.alive or not player.attack_reaches_box(pillar.get_bb()):
+                continue
+            if (
+                player.attack_frame_active
+                and pillar.last_attack_id != player.attack_id
+            ):
+                pillar.last_attack_id = player.attack_id
+                pillar.hit(player.attack_damage)
+            if skill_hit_events:
+                pillar.hit(player.skill_damage_per_hit * skill_hit_events)
+
+    def _apply_player_attacks(self, player, boss, skill_hit_events):
         if boss.is_dead or player.is_dead or boss.is_airborne:
             return
         if player.attack_hits(boss):
