@@ -237,6 +237,8 @@ class Player:
         return self._hits_in_front(target, PLAYER_ATTACK_EXTRA_RANGE)
 
     def _hits_in_front(self, target, extra_range):
+        if hasattr(target, "hurt_box"):
+            return self.attack_reaches_box(target.hurt_box())
         direction_x, direction_y = dirs.VECTORS[self.direction]
         if hasattr(target, "foot_position"):
             # 발 위치로 판정하는 대상(보스2): 플레이어 발과 대상 발 사이 거리
@@ -262,7 +264,7 @@ class Player:
         )
 
     def attack_reaches_box(self, box):
-        """기본 공격·스킬 범위가 사각형(기둥 받침)에 닿는지: 발에서 가장 가까운 점으로 판정."""
+        """기본 공격·스킬 범위가 사각형(기둥 받침, 드래곤 몸)에 닿는지: 발에서 가장 가까운 점으로 판정."""
         left, bottom, right, top = box
         if left == right:
             return False
@@ -271,6 +273,14 @@ class Player:
         dx = min(max(foot_x, left), right) - foot_x
         dy = min(max(foot_y, bottom), top) - foot_y
         distance = math.hypot(dx, dy)
+        if distance == 0:
+            # 사각형 안(드래곤 머리·꼬리 밑): 가운데를 등지고 있지만 않으면 맞는다.
+            dx = (left + right) / 2 - foot_x
+            dy = (bottom + top) / 2 - foot_y
+            return (
+                dx * direction_x + dy * direction_y
+                >= -0.5 * math.hypot(dx, dy)
+            )
         screen_scale = (
             pico2d.get_canvas_height() / BASE_SCREEN_HEIGHT * self.world_scale
         )

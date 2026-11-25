@@ -286,6 +286,9 @@ class IngameMode(game_framework.Mode):
             self._resolve_pillar_collision(player, pillar)
         if self.boss3 is not None and not self.boss3.is_dead:
             self.boss3.update(player, delta_time)
+            self._apply_player_attacks(
+                player, self.boss3, player.consume_skill_hit_events()
+            )
         boss2 = self.boss2
         if boss2 is not None:
             if not boss2.is_dead:
@@ -425,6 +428,8 @@ class IngameMode(game_framework.Mode):
     def _boss_hit_point(self, boss):
         """보스가 맞은 지점: 보스 몸에서 플레이어 쪽 (보스2는 발 위치라 칼 높이만큼 올림)."""
         player = self.player
+        if hasattr(boss, "hurt_box"):
+            return self._box_hit_point(boss.hurt_box())
         on_foot = hasattr(boss, "foot_position")
         from_x, from_y = player.hitbox_center if on_foot else (player.x, player.y)
         dx, dy = from_x - boss.x, from_y - boss.y
@@ -460,16 +465,22 @@ class IngameMode(game_framework.Mode):
 
     def _add_pillar_hit_effect(self, pillar):
         """기둥 받침에서 플레이어 발과 가장 가까운 점, 칼 높이에 돌 조각 이펙트."""
+        x, y = self._box_hit_point(pillar.get_bb())
+        self.hit_effects.append(HitEffect(x, y, kind="stone"))
+
+    def _box_hit_point(self, box):
+        """사각형에서 플레이어 발과 가장 가까운 점을 칼 높이로 올린 위치."""
         player = self.player
         foot_x, foot_y = player.hitbox_center
-        left, bottom, right, top = pillar.get_bb()
-        self.hit_effects.append(
-            HitEffect(
-                min(max(foot_x, left), right),
-                min(max(foot_y, bottom), top) + player.y - foot_y,
-                kind="stone",
-            )
-        )
+        left, bottom, right, top = box
+        x = min(max(foot_x, left), right)
+        y = min(max(foot_y, bottom), top)
+        if (x, y) == (foot_x, foot_y):
+            # 머리·꼬리 밑에서 때림: 칼이 닿는 앞쪽에 표시
+            direction_x, direction_y = dirs.VECTORS[player.direction]
+            x += direction_x * player.collision_radius
+            y += direction_y * player.collision_radius
+        return x, y + player.y - foot_y
 
     def _apply_player_attacks(self, player, boss, skill_hit_events):
         if boss.is_dead or player.is_dead or boss.is_airborne:
