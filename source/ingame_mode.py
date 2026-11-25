@@ -80,6 +80,13 @@ BOSS2_SPAWN = (2880, 620)              # 아래 문(x 2880)으로 들어온 자�
 BOSS2_BOSS_POSITION = (2880, 2154)     # 가운데 원 중심, 보스2 발 위치
 BOSS3_BOSS_POSITION = (2880, 2154)     # 가운데 원 중심, 보스3 발 위치
 
+# 숫자 키로 바로 이동하는 보스 맵
+MAP_KEYS = {
+    pico2d.SDLK_1: "boss1",
+    pico2d.SDLK_2: "boss2",
+    pico2d.SDLK_3: "boss3",
+}
+
 
 class IngameMode(game_framework.Mode):
     def enter(self):
@@ -92,6 +99,7 @@ class IngameMode(game_framework.Mode):
         self.upgrade_window = UpgradeWindow()
         self.game_over = GameOverUI()
         self.skill_hud = SkillHud("slash", cooldown=SKILL_COOLDOWN, key_label="X")
+        self.held_map_keys = set()  # 누르고 있는 동안 맵이 반복해서 열리지 않게 기억
         self.reset_map(START_MAP)
 
     def reset_map(self, map_id):
@@ -218,12 +226,18 @@ class IngameMode(game_framework.Mode):
         self.skill_hud.reset()
 
     def handle_event(self, event):
+        if event.type == pico2d.SDL_KEYUP:
+            self.held_map_keys.discard(event.key)
         if event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_ESCAPE:
             game_framework.quit()
         elif event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_c:
             game_framework.push_mode(StatusMode(self))
         elif self.game_over.active:
             self._handle_game_over_event(event)
+        elif event.type == pico2d.SDL_KEYDOWN and event.key in MAP_KEYS:
+            if event.key not in self.held_map_keys:
+                self.held_map_keys.add(event.key)
+                self.reset_map(MAP_KEYS[event.key])
         elif event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_m:
             game_framework.push_mode(MapSelectMode(self))
         elif not self.player.is_dead:
@@ -247,6 +261,7 @@ class IngameMode(game_framework.Mode):
 
     def pause(self):
         self.player.clear_input()
+        self.held_map_keys.clear()
 
     def update(self, delta_time):
         if self.game_over.active:
