@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pico2d
@@ -10,6 +11,7 @@ from boss import (
     Boss,
 )
 from boss2 import RAIN_TICK_DAMAGE, Boss2
+from boss3 import Boss3
 from camera import Camera
 from collision import push_circle_out_of_box, push_circle_out_of_circle
 import direction as dirs
@@ -56,13 +58,27 @@ MAP_IMAGE_PATHS = {
     / "sprites"
     / "map"
     / "boss2_map.png",
+    "boss3": Path(__file__).resolve().parent.parent
+    / "sprites"
+    / "map"
+    / "stage3_map.png",
 }
+# 보스3 맵의 돌무더기·쓰러진 기둥 충돌 상자 (기획 px, 그림 모양에 맞춘 작은 사각형들)
+BOSS3_COLLISION_PATH = (
+    Path(__file__).resolve().parent.parent
+    / "sprites"
+    / "map"
+    / "stage3_collision.json"
+)
+# 넓은 경기장 맵: 그림 크기(5760x4680)·바닥 범위·시작 위치·카메라/캐릭터 배율이 보스2 맵과 같다
+ARENA_MAPS = ("boss2", "boss3")
 
 # 보스2 맵: 팀원 기획 px(맵 그림 5760x4680 기준) x 배율 = 게임 화면 px.
 # 배율은 캐릭터가 보스1 맵과 같은 크기로 보이도록 캐릭터 배율과 똑같이 맞춘다 (약 2.07).
 BOSS2_FLOOR = (168, 156, 5592, 4152)   # 걸을 수 있는 바닥 (left, bottom, right, top)
 BOSS2_SPAWN = (2880, 620)              # 아래 문(x 2880)으로 들어온 자리, 플레이어 발 위치
 BOSS2_BOSS_POSITION = (2880, 2154)     # 가운데 원 중심, 보스2 발 위치
+BOSS3_BOSS_POSITION = (2880, 2154)     # 가운데 원 중심, 보스3 발 위치
 
 
 class IngameMode(game_framework.Mode):
@@ -83,12 +99,12 @@ class IngameMode(game_framework.Mode):
         canvas_width = pico2d.get_canvas_width()
         canvas_height = pico2d.get_canvas_height()
         # 기획 px -> 화면 px 배율 (캐릭터 배율과 같음)
-        camera_zoom = BOSS2_CAMERA_ZOOM if map_id == "boss2" else CAMERA_ZOOM
+        camera_zoom = BOSS2_CAMERA_ZOOM if map_id in ARENA_MAPS else CAMERA_ZOOM
         character_zoom = (
-            BOSS2_CHARACTER_ZOOM if map_id == "boss2" else CAMERA_ZOOM
+            BOSS2_CHARACTER_ZOOM if map_id in ARENA_MAPS else CAMERA_ZOOM
         )
         unit = canvas_height / BASE_SCREEN_HEIGHT * camera_zoom
-        if map_id == "boss2":
+        if map_id in ARENA_MAPS:
             self.background_scale = unit
         else:
             self.background_scale = max(
@@ -107,9 +123,29 @@ class IngameMode(game_framework.Mode):
         self.hit_effects = []
         HitEffect.zoom = canvas_height / BASE_SCREEN_HEIGHT * character_zoom
         self.boss2 = None
-        if map_id == "boss2":
+        self.boss3 = None
+        # 플레이어만 막는 장애물. 보스와 보스 공격에는 넘기지 않는다.
+        self.obstacles = []
+        if map_id in ARENA_MAPS:
             floor_bounds = tuple(value * unit for value in BOSS2_FLOOR)
             spawn_direction = dirs.UP
+        if map_id == "boss3":
+            boss_foot_x, boss_foot_y = BOSS3_BOSS_POSITION
+            self.boss3 = Boss3(
+                boss_foot_x * unit,
+                boss_foot_y * unit,
+                direction=dirs.DOWN,
+                world_scale=character_zoom,
+            )
+            collision = json.loads(
+                BOSS3_COLLISION_PATH.read_text(encoding="utf-8")
+            )
+            self.obstacles = [
+                tuple(value * unit for value in box)
+                for box in collision["obstacles"]
+                + collision["fallen_pillars"]
+            ]
+        if map_id == "boss2":
             Pillar.zoom = unit
             self.pillars = [
                 Pillar(x * unit, y * unit) for x, y in PILLAR_POSITIONS
@@ -148,7 +184,7 @@ class IngameMode(game_framework.Mode):
             north_boundary=north_boundary,
             floor_bounds=floor_bounds,
         )
-        if map_id == "boss2":
+        if map_id in ARENA_MAPS:
             # 스폰 위치는 발 기준 -> 플레이어 중심으로 바꿔서 둔다
             foot_x, foot_y = BOSS2_SPAWN
             self.player.x = foot_x * unit
@@ -171,6 +207,8 @@ class IngameMode(game_framework.Mode):
             self.boss_hp_bar = BossHpBar(boss, name="보스 1")
         elif self.boss2 is not None:
             self.boss_hp_bar = BossHpBar(self.boss2, name="보스 2")
+        elif self.boss3 is not None:
+            self.boss_hp_bar = BossHpBar(self.boss3, name="보스 3")
         else:
             self.boss_hp_bar = None
         # 이번 도전에서 보스에게 입힌 피해. 플레이어나 보스가 죽으면 골드로 정산
@@ -225,9 +263,14 @@ class IngameMode(game_framework.Mode):
         previous_player_hp = player.hp
         if not player.is_dead:
             player.update(delta_time)
+        self._move_through_obstacles(
+            player, previous_player_x, previous_player_y
+        )
         for pillar in self.pillars:
             pillar.update()
             self._resolve_pillar_collision(player, pillar)
+        if self.boss3 is not None and not self.boss3.is_dead:
+            self.boss3.update(player, delta_time)
         boss2 = self.boss2
         if boss2 is not None:
             if not boss2.is_dead:
@@ -263,7 +306,7 @@ class IngameMode(game_framework.Mode):
             self.hit_effects.append(HitEffect(player.x, player.y, kind="player"))
         self._update_hit_effects()
 
-        active_boss = boss if boss is not None else boss2
+        active_boss = boss or boss2 or self.boss3
         if active_boss is not None:
             self.boss_hp_bar.update(delta_time)
             if player.is_dead or active_boss.is_dead:
@@ -290,6 +333,53 @@ class IngameMode(game_framework.Mode):
         )
         player.x += push_x
         player.y += push_y
+
+    def _move_through_obstacles(self, player, previous_x, previous_y):
+        """이번 프레임 이동을 잘게 나눠 돌무더기·쓰러진 기둥(플레이어만 막음)과 충돌 처리한다.
+
+        한 번에 많이 움직이면 작은 사각형들 안쪽까지 파고들 수 있어서, 조금씩 움직이며 밀어낸다.
+        """
+        if not self.obstacles:
+            return
+        move_x, move_y = player.x - previous_x, player.y - previous_y
+        distance = (move_x * move_x + move_y * move_y) ** 0.5
+        steps = max(1, int(distance / (player.collision_radius * 0.25)) + 1)
+        player.x, player.y = previous_x, previous_y
+        for _ in range(steps):
+            before_x, before_y = player.x, player.y
+            player.x += move_x / steps
+            player.y += move_y / steps
+            player.clamp_to_world()
+            if not self._push_out_of_obstacles(player):
+                # 좁은 틈에 끼어 빠져나올 곳이 없으면 그 앞에서 멈춘다.
+                player.x, player.y = before_x, before_y
+                return
+
+    def _push_out_of_obstacles(self, player):
+        """플레이어 발(원)을 장애물 밖으로 밀어낸다. 다 빠져나왔으면 True."""
+        foot_x, foot_y = player.hitbox_center
+        reach = player.collision_radius * 2
+        nearby = [
+            box
+            for box in self.obstacles
+            if box[0] - reach < foot_x < box[2] + reach
+            and box[1] - reach < foot_y < box[3] + reach
+        ]
+        for _ in range(8):
+            moved = False
+            for box in nearby:
+                foot_x, foot_y = player.hitbox_center
+                push_x, push_y = push_circle_out_of_box(
+                    foot_x, foot_y, player.collision_radius, box
+                )
+                if abs(push_x) + abs(push_y) > 0.1:
+                    player.x += push_x
+                    player.y += push_y
+                    player.clamp_to_world()
+                    moved = True
+            if not moved:
+                return True
+        return False
 
     @staticmethod
     def _resolve_pillar_collision(player, pillar):
@@ -403,12 +493,16 @@ class IngameMode(game_framework.Mode):
             boss.register_jump_hit()
 
     def _draw_with_pillars(self):
-        """기둥과 플레이어를 발 y 기준으로 정렬해 그린다 (y가 큰 쪽 = 뒤쪽이 먼저)."""
+        """기둥·보스와 플레이어를 발 y 기준으로 정렬해 그린다 (y가 큰 쪽 = 뒤쪽이 먼저)."""
         camera_x, camera_y = self.camera.x, self.camera.y
         Pillar.to_screen = staticmethod(
             lambda x, y: (x - camera_x, y - camera_y)
         )
         drawables = [(pillar.y, pillar.draw) for pillar in self.pillars]
+        if self.boss3 is not None:
+            drawables.append(
+                (self.boss3.y, lambda: self.boss3.draw(camera_x, camera_y))
+            )
         if self.boss2 is not None:
             drawables.append(
                 (self.boss2.y, lambda: self.boss2.draw(camera_x, camera_y))
@@ -437,7 +531,7 @@ class IngameMode(game_framework.Mode):
             self.boss.draw(self.camera.x, self.camera.y)
         if self.boss2 is not None:
             self.boss2.draw_ground_effects(self.camera.x, self.camera.y)
-        if self.pillars:
+        if self.pillars or self.boss3 is not None:
             self._draw_with_pillars()
         else:
             self.player.draw(self.camera.x, self.camera.y)
