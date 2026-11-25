@@ -335,11 +335,14 @@ class IngameMode(game_framework.Mode):
         player.y += push_y
 
     def _move_through_obstacles(self, player, previous_x, previous_y):
-        """이번 프레임 이동을 잘게 나눠 돌무더기·쓰러진 기둥(플레이어만 막음)과 충돌 처리한다.
+        """이번 프레임 이동을 잘게 나눠 돌무더기·쓰러진 기둥·드래곤 몸과 충돌 처리한다.
 
         한 번에 많이 움직이면 작은 사각형들 안쪽까지 파고들 수 있어서, 조금씩 움직이며 밀어낸다.
         """
-        if not self.obstacles:
+        boxes = self.obstacles
+        if self.boss3 is not None:
+            boxes = boxes + [self.boss3.get_bb()]
+        if not boxes:
             return
         move_x, move_y = player.x - previous_x, player.y - previous_y
         distance = (move_x * move_x + move_y * move_y) ** 0.5
@@ -350,18 +353,19 @@ class IngameMode(game_framework.Mode):
             player.x += move_x / steps
             player.y += move_y / steps
             player.clamp_to_world()
-            if not self._push_out_of_obstacles(player):
+            if not self._push_out_of_boxes(player, boxes):
                 # 좁은 틈에 끼어 빠져나올 곳이 없으면 그 앞에서 멈춘다.
                 player.x, player.y = before_x, before_y
                 return
 
-    def _push_out_of_obstacles(self, player):
+    @staticmethod
+    def _push_out_of_boxes(player, boxes):
         """플레이어 발(원)을 장애물 밖으로 밀어낸다. 다 빠져나왔으면 True."""
         foot_x, foot_y = player.hitbox_center
         reach = player.collision_radius * 2
         nearby = [
             box
-            for box in self.obstacles
+            for box in boxes
             if box[0] - reach < foot_x < box[2] + reach
             and box[1] - reach < foot_y < box[3] + reach
         ]

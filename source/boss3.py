@@ -1,7 +1,7 @@
 """보스 3 (드래곤)
 
-지금 구현된 것: 대기 모션(플레이어 쪽을 바라봄), 체력 값과 체력바.
-아직 없는 것: 이동, 공격, 피격, 충돌, 2페이즈.
+지금 구현된 것: 대기 모션(플레이어 쪽을 바라봄), 체력 값과 체력바, 몸 충돌.
+아직 없는 것: 이동, 공격, 피격, 2페이즈.
 
 스프라이트 규칙 (sprites/boss3/, 1페이즈와 2페이즈 시트의 규칙이 같음):
 - 한 칸 256x200, 8프레임, 발 기준점 = 칸 아래에서 46px 위, 가로 가운데
@@ -23,6 +23,9 @@ IDLE_ANIMATION_FPS = 7
 SPRITE_SCALE = 3
 BASE_SCREEN_HEIGHT = 600
 BOSS3_MAX_HP = 100_000
+# 몸 충돌 상자 (발 기준 left, bottom, right, top, 도트 원본 px). 네 발이 딛는 범위.
+# 방향을 돌 때 옆에 있던 플레이어가 튕기지 않게 네 방향 모두 같은 상자를 쓴다.
+BODY_BOX = (-60, -8, 60, 30)
 # 대각선 근처에서 방향이 깜빡이지 않게, 다른 축이 이만큼 더 커야 방향을 바꾼다.
 TURN_MARGIN = 1.2
 
@@ -62,6 +65,17 @@ class Boss3:
     @property
     def is_dead(self):
         return self.hp <= 0
+
+    def get_bb(self):
+        """플레이어가 지나갈 수 없는 몸 범위 (월드 좌표)."""
+        scale = self.sprite_scale
+        left, bottom, right, top = BODY_BOX
+        return (
+            self.x + left * scale,
+            self.y + bottom * scale,
+            self.x + right * scale,
+            self.y + top * scale,
+        )
 
     def update(self, player, delta_time):
         self.animation_time += delta_time
