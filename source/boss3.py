@@ -1,7 +1,7 @@
 """보스 3 (드래곤)
 
-지금 구현된 것: 대기 모션(플레이어 쪽을 바라봄), 체력과 피격, 몸 충돌.
-아직 없는 것: 이동, 공격, 2페이즈.
+지금 구현된 것: 대기·걷기(플레이어 쪽으로 다가감, 바라봄), 체력과 피격, 몸 충돌.
+아직 없는 것: 공격, 2페이즈.
 
 스프라이트 규칙 (sprites/boss3/, 1페이즈와 2페이즈 시트의 규칙이 같음):
 - 한 칸 256x200, 8프레임, 발 기준점 = 칸 아래에서 46px 위, 가로 가운데
@@ -10,6 +10,7 @@
 
 좌표: self.x, self.y = 드래곤 **발** 위치 (월드 좌표).
 """
+import math
 from pathlib import Path
 
 import pico2d
@@ -20,6 +21,13 @@ FRAME_WIDTH, FRAME_HEIGHT = 256, 200
 FOOT_FROM_BOTTOM = 46
 IDLE_FRAME_COUNT = 8
 IDLE_ANIMATION_FPS = 7
+WALK_FRAME_COUNT = 8
+WALK_ANIMATION_FPS = 9
+# 걷기 속도 (기준 화면 px/초, x 화면 높이/600 x 캐릭터 배율). 개발 문서: 보스1 '3', 보스3 '4'
+# -> 보스1 실제 속도 80 x 4/3. 플레이어 걷기(300)의 약 1/3
+BOSS3_MOVE_SPEED = 107
+# 플레이어 발이 몸에서 이만큼(도트 원본 px)보다 가까우면 멈춘다. 플레이어 공격이 닿는 거리 안쪽.
+STOP_GAP = 20
 SPRITE_SCALE = 3
 BASE_SCREEN_HEIGHT = 600
 BOSS3_MAX_HP = 100_000
@@ -47,7 +55,9 @@ class Boss3:
         direction=dirs.DOWN,
         world_scale=1.0,
         max_hp=BOSS3_MAX_HP,
+        floor_bounds=None,
     ):
+        """floor_bounds: 몸(BODY_BOX)이 나가지 못하는 바닥 범위 (성벽). 돌무더기와는 충돌하지 않음."""
         self.idle_sprite = pico2d.load_image(
             str(SPRITE_DIRECTORY / "phase1" / "dragon_idle.png")
         )
@@ -57,7 +67,13 @@ class Boss3:
         self.world_scale = world_scale
         self.max_hp = max_hp
         self.hp = max_hp
+        self.walk_sprite = pico2d.load_image(
+            str(SPRITE_DIRECTORY / "phase1" / "dragon_walk.png")
+        )
+        self.floor_bounds = floor_bounds
         self.animation_time = 0.0
+        self.walk_animation_time = 0.0
+        self.moving = False
 
     @property
     def sprite_scale(self):
@@ -103,10 +119,47 @@ class Boss3:
             self.y + top * scale,
         )
 
+    @property
+    def movement_scale(self):
+        return (
+            pico2d.get_canvas_height() / BASE_SCREEN_HEIGHT * self.world_scale
+        )
+
     def update(self, player, delta_time):
         self.animation_time += delta_time
         foot_x, foot_y = player.hitbox_center
-        self._face(foot_x - self.x, foot_y - self.y)
+        dx, dy = foot_x - self.x, foot_y - self.y
+        self._face(dx, dy)
+        self.moving = False
+        left, bottom, right, top = self.get_bb()
+        gap = math.hypot(
+            foot_x - min(max(foot_x, left), right),
+            foot_y - min(max(foot_y, bottom), top),
+        ) - player.collision_radius
+        distance = math.hypot(dx, dy)
+        stop = STOP_GAP * self.sprite_scale
+        if distance > 0 and gap > stop:
+            step = min(
+                BOSS3_MOVE_SPEED * self.movement_scale * delta_time, gap - stop
+            )
+            old_x, old_y = self.x, self.y
+            self.x += dx / distance * step
+            self.y += dy / distance * step
+            self._clamp_to_floor()
+            self.moving = math.hypot(self.x - old_x, self.y - old_y) > 0.01
+        if self.moving:
+            self.walk_animation_time += delta_time
+        else:
+            self.walk_animation_time = 0.0
+
+    def _clamp_to_floor(self):
+        if self.floor_bounds is None:
+            return
+        scale = self.sprite_scale
+        box_left, box_bottom, box_right, box_top = BODY_BOX
+        left, bottom, right, top = self.floor_bounds
+        self.x = min(max(self.x, left - box_left * scale), right - box_right * scale)
+        self.y = min(max(self.y, bottom - box_bottom * scale), top - box_top * scale)
 
     def _face(self, dx, dy):
         if dx == 0 and dy == 0:
@@ -121,8 +174,18 @@ class Boss3:
 
     def draw(self, camera_x=0, camera_y=0):
         scale = self.sprite_scale
-        frame = int(self.animation_time * IDLE_ANIMATION_FPS) % IDLE_FRAME_COUNT
-        self.idle_sprite.clip_draw(
+        if self.moving:
+            sprite = self.walk_sprite
+            frame = (
+                int(self.walk_animation_time * WALK_ANIMATION_FPS)
+                % WALK_FRAME_COUNT
+            )
+        else:
+            sprite = self.idle_sprite
+            frame = (
+                int(self.animation_time * IDLE_ANIMATION_FPS) % IDLE_FRAME_COUNT
+            )
+        sprite.clip_draw(
             frame * FRAME_WIDTH,
             self.direction * FRAME_HEIGHT,
             FRAME_WIDTH,

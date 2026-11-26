@@ -144,6 +144,7 @@ class IngameMode(game_framework.Mode):
                 boss_foot_y * unit,
                 direction=dirs.DOWN,
                 world_scale=character_zoom,
+                floor_bounds=floor_bounds,
             )
             collision = json.loads(
                 BOSS3_COLLISION_PATH.read_text(encoding="utf-8")
@@ -285,7 +286,7 @@ class IngameMode(game_framework.Mode):
             pillar.update()
             self._resolve_pillar_collision(player, pillar)
         if self.boss3 is not None and not self.boss3.is_dead:
-            self.boss3.update(player, delta_time)
+            self._update_boss3(player, delta_time)
             self._apply_player_attacks(
                 player, self.boss3, player.consume_skill_hit_events()
             )
@@ -351,6 +352,24 @@ class IngameMode(game_framework.Mode):
         )
         player.x += push_x
         player.y += push_y
+
+    def _update_boss3(self, player, delta_time):
+        """드래곤을 움직이고, 몸에 밀린 플레이어를 밀어낸다.
+
+        플레이어가 벽·돌무더기와 드래곤 사이에 끼어 밀려날 곳이 없으면 드래곤이 그 자리에 멈춘다.
+        """
+        dragon = self.boss3
+        old_x, old_y = dragon.x, dragon.y
+        dragon.update(player, delta_time)
+        if (dragon.x, dragon.y) == (old_x, old_y):
+            return
+        before_x, before_y = player.x, player.y
+        if not self._push_out_of_boxes(
+            player, self.obstacles + [dragon.get_bb()]
+        ):
+            player.x, player.y = before_x, before_y
+            dragon.x, dragon.y = old_x, old_y
+            dragon.moving = False
 
     def _move_through_obstacles(self, player, previous_x, previous_y):
         """이번 프레임 이동을 잘게 나눠 돌무더기·쓰러진 기둥·드래곤 몸과 충돌 처리한다.
