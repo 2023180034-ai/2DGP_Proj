@@ -11,7 +11,14 @@ from boss import (
     Boss,
 )
 from boss2 import RAIN_TICK_DAMAGE, Boss2
-from boss3 import BREATH_TICK_DAMAGE, FIRE_FLOOR_TICK_DAMAGE, FIREBALL_DAMAGE, Boss3
+from boss3 import (
+    BREATH_TICK_DAMAGE,
+    DIVE_LANDING_DAMAGE,
+    DIVE_TAKEOFF_DAMAGE,
+    FIRE_FLOOR_TICK_DAMAGE,
+    FIREBALL_DAMAGE,
+    Boss3,
+)
 from camera import Camera
 from collision import push_circle_out_of_box, push_circle_out_of_circle
 import direction as dirs
@@ -363,8 +370,8 @@ class IngameMode(game_framework.Mode):
         dragon = self.boss3
         old_x, old_y = dragon.x, dragon.y
         dragon.update(player, delta_time)
-        if (dragon.x, dragon.y) == (old_x, old_y):
-            return
+        if (dragon.x, dragon.y) == (old_x, old_y) or dragon.is_airborne:
+            return                     # 공중에서는 몸 충돌 없음
         before_x, before_y = player.x, player.y
         if not self._push_out_of_boxes(
             player, self.obstacles + [dragon.get_bb()]
@@ -379,7 +386,7 @@ class IngameMode(game_framework.Mode):
         한 번에 많이 움직이면 작은 사각형들 안쪽까지 파고들 수 있어서, 조금씩 움직이며 밀어낸다.
         """
         boxes = self.obstacles
-        if self.boss3 is not None:
+        if self.boss3 is not None and not self.boss3.is_airborne:
             boxes = boxes + [self.boss3.get_bb()]
         if not boxes:
             return
@@ -535,6 +542,19 @@ class IngameMode(game_framework.Mode):
         ticks = boss3.consume_breath_ticks()
         if ticks and boss3.breath_contains(player.x, player.y):
             player.take_damage(BREATH_TICK_DAMAGE * ticks)
+        # 낙하: 박차는 순간 주변 40, 착지 순간 원 안 150 (각각 한 번)
+        if (
+            boss3.takeoff_hit_active
+            and boss3.takeoff_hits(foot_x, foot_y)
+            and player.take_damage(DIVE_TAKEOFF_DAMAGE)
+        ):
+            boss3.takeoff_hit_done = True
+        if (
+            boss3.landing_hit_active
+            and boss3.landing_hits(foot_x, foot_y)
+            and player.take_damage(DIVE_LANDING_DAMAGE)
+        ):
+            boss3.landing_hit_done = True
 
     @staticmethod
     def _apply_boss2_attacks(boss2, player):
@@ -571,8 +591,10 @@ class IngameMode(game_framework.Mode):
         )
         drawables = [(pillar.y, pillar.draw) for pillar in self.pillars]
         if self.boss3 is not None:
+            # 공중에 뜬 드래곤은 맨 나중에 (기둥·플레이어 위에) 그린다
+            sort_y = float("-inf") if self.boss3.is_airborne else self.boss3.y
             drawables.append(
-                (self.boss3.y, lambda: self.boss3.draw(camera_x, camera_y))
+                (sort_y, lambda: self.boss3.draw(camera_x, camera_y))
             )
         if self.boss2 is not None:
             drawables.append(

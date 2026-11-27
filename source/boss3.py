@@ -1,8 +1,9 @@
 """보스 3 (드래곤)
 
 지금 구현된 것: 대기·걷기(플레이어 쪽으로 다가감, 바라봄), 체력과 피격, 몸 충돌,
-               스킬 1. 파이어 볼, 스킬 2. 파이어 브레스 (기술을 쓰는 동안은 멈춤)
-아직 없는 것: 스킬 3~5, 2페이즈.
+               스킬 1. 파이어 볼, 스킬 2. 파이어 브레스 (기술을 쓰는 동안은 멈춤),
+               스킬 3. 낙하 (날아올라 플레이어를 노리다 떨어짐)
+아직 없는 것: 스킬 4~5, 2페이즈.
 
 스프라이트 규칙 (sprites/boss3/, 1페이즈와 2페이즈 시트의 규칙이 같음):
 - 한 칸 256x200, 8프레임, 발 기준점 = 칸 아래에서 46px 위, 가로 가운데
@@ -114,6 +115,41 @@ _FACING_ANGLE = {
     dirs.RIGHT: 0.0, dirs.UP: math.pi / 2, dirs.LEFT: math.pi, dirs.DOWN: -math.pi / 2,
 }
 BREATH_USE_RANGE = 0.9           # 플레이어가 원뿔 길이의 이 비율 안에 있을 때만 사용
+# ---------------- 스킬 3. 낙하 (보스 3 스킬 기획서) ----------------
+# 도약 0.8초 (2프레임에 땅을 박차며 주변 40, 직전 0.4초 동안 주변 예고) -> 공중 1초 (날갯짓, 플레이어를 봄)
+# -> 예고 2.5초 (플레이어 발밑을 따라다니는 원, 보스2 레인 샤워 원) -> 고정 0.5초
+# -> 낙하 0.3초 (원 안 150, 착지 충격 + 구덩이) -> 날개 접기 0.4초 (빈틈, 임시)
+# 공중에 있는 동안(높이 > 0)은 맞지 않고 몸 충돌도 없다. 원은 그림보다 아래로 눌린 타원(0.62배).
+DIVE_KICK_TIME = 0.4             # dragon_jump 0~1 (웅크림·날개 펼침) = 도약 범위 예고
+DIVE_TAKEOFF_TIME = 0.8          # 기획서 도약 0.8초, 2프레임에 박참 -> 3~7 상승
+DIVE_AIR_TIME = 1.0              # 기획서 공중 1초
+DIVE_WARNING_TIME = 2.5          # 기획서 예고 2.5초 (원이 플레이어를 따라다님)
+DIVE_LOCK_TIME = 0.5             # 기획서 고정 0.5초
+DIVE_FALL_TIME = 0.3             # 기획서 낙하 0.3초 (dragon_dive 0~3), 끝나는 순간 4프레임 착지
+DIVE_RECOVER_TIME = 0.4          # dragon_dive 4~7 (임시)
+DIVE_COOLDOWN = 18.0             # 기획서
+DIVE_FIRST_DELAY = 10.0          # 보스3 맵에 들어오고 첫 사용까지 (임시)
+DIVE_TAKEOFF_DAMAGE = 40         # 기획서
+DIVE_LANDING_DAMAGE = 150        # 기획서
+DIVE_HIT_WINDOW = 0.1            # 박참·착지 판정이 살아 있는 시간 (구르기 중이면 이 안에서 한 번 더 기회)
+# 범위 (도트 원본 px, 드래곤과 같은 배율). 세로는 탑뷰라 0.62배로 눌린 타원 (파이어 볼과 같음)
+DIVE_TAKEOFF_RADIUS = 90         # 몸 옆에 붙어 있으면 맞는 크기 (임시)
+DIVE_LANDING_RADIUS = 70         # 몸보다 조금 큼. 고정 뒤 0.8초 안에 걸어서 빠져나갈 수 있는 크기 (임시)
+DIVE_SQUASH = 0.62
+DIVE_HOVER_HEIGHT = 300          # 공중 높이 (기준 화면 px, README 예시)
+DIVE_AIR_SPEED = 450             # 공중에서 원 쪽으로 따라가는 속도 (기준 화면 px/초, 플레이어 걷기 300보다 빠름, 임시)
+JUMP_FRAME_COUNT = 8
+HOVER_FRAME_COUNT = 6
+HOVER_FPS = 10
+DIVE_FRAME_COUNT = 8
+BURST_CELL_W, BURST_CELL_H = 192, 120
+BURST_FRAME_COUNT = 12
+BURST_FPS = 15
+BURST_ART_WIDTH = 180            # 땅 갈라짐 그림의 폭 (도트 원본 px)
+BURST_CENTER_FROM_TOP = 74       # 갈라짐 가운데 (칸 위에서)
+SHADOW_W, SHADOW_H = 160, 44
+SHADOW_BODY_WIDTH = 130          # 땅에 있을 때 그림자 폭 (도트 원본 px)
+
 BOSS3_SKILL_GAP = 4.0            # 기술이 끝나고 다음 기술까지 최소 간격 (보스2와 같음)
 
 with open(SPRITE_DIRECTORY / "mouth_positions.json", encoding="utf-8") as _file:
@@ -297,6 +333,32 @@ class Boss3:
         self.skill_gap = 0.0
         self.last_skill = None
         self.retreat_time = 0.0          # 브레스 쓰려고 물러난 시간
+        self.jump_sprite = pico2d.load_image(
+            str(SPRITE_DIRECTORY / "phase1" / "dragon_jump.png")
+        )
+        self.hover_sprite = pico2d.load_image(
+            str(SPRITE_DIRECTORY / "phase1" / "dragon_hover.png")
+        )
+        self.dive_sprite = pico2d.load_image(
+            str(SPRITE_DIRECTORY / "phase1" / "dragon_dive.png")
+        )
+        effect = SPRITE_DIRECTORY / "effect"
+        self.takeoff_burst = pico2d.load_image(str(effect / "takeoff_burst.png"))
+        self.landing_burst = pico2d.load_image(str(effect / "landing_burst.png"))
+        self.shadow_image = pico2d.load_image(str(effect / "dragon_shadow.png"))
+        self.zone_image = pico2d.load_image(
+            str(SPRITE_DIRECTORY.parent / "boss2" / "boss2_rain_zone.png")
+        )
+        self.dive_cooldown = DIVE_FIRST_DELAY
+        self.height = 0.0                # 공중 높이 (월드 px, 그림만 위로 올림)
+        self.dive_target = (0.0, 0.0)    # 떨어질 자리 (발 위치)
+        self.dive_fall_start = (0.0, 0.0)
+        self.dive_kick_at = (0.0, 0.0)   # 박찬 자리
+        self.dive_kicked = False
+        self.dive_landed = False
+        self.takeoff_hit_done = False
+        self.landing_hit_done = False
+        self.bursts = []                 # [이미지, x, y, 반지름, 지난 시간]
         self.floor_bounds = floor_bounds
         self.map_scale = map_scale
         self.casting = None            # 지금 쓰는 기술 ("fireball")
@@ -325,7 +387,8 @@ class Boss3:
 
     @property
     def is_airborne(self):
-        return False  # 아직 나는 상태가 없음
+        """공중에 떠 있으면 맞지 않고 몸 충돌도 없다."""
+        return self.height > 0
 
     def take_damage(self, amount):
         """피해를 받고, 실제로 깎인 체력을 돌려준다 (이미 죽었으면 0)."""
@@ -335,6 +398,7 @@ class Boss3:
         self.hp -= dealt
         if self.is_dead:
             self.casting = None
+            self.height = 0.0
             self.fireballs.clear()     # 날아가던 불덩이·불 장판은 사라지고 구덩이는 남음
         return dealt
 
@@ -367,12 +431,16 @@ class Boss3:
         self.moving = False
         self._update_fireballs(delta_time)
         self.breath_cooldown = max(0.0, self.breath_cooldown - delta_time)
+        self.dive_cooldown = max(0.0, self.dive_cooldown - delta_time)
+        self._update_bursts(delta_time)
         if not self.casting:
             self.skill_gap = max(0.0, self.skill_gap - delta_time)
         if self.casting == "fireball":
             self._update_fireball_cast(player, delta_time)
         elif self.casting == "breath":
             self._update_breath_cast(player, delta_time)
+        elif self.casting == "dive":
+            self._update_dive_cast(player, delta_time)
         elif self.skill_gap == 0:
             self._choose_skill(player)
         if self.casting:
@@ -413,8 +481,7 @@ class Boss3:
             fireball.update(delta_time)
             if fireball.exploded_at is not None and not fireball.crater_made:
                 fireball.crater_made = True
-                self.craters.append((fireball.x, fireball.y))
-                del self.craters[:-MAX_CRATERS]
+                self._add_crater(fireball.x, fireball.y, fireball.radius_x)
         self.fireballs = [
             f for f in self.fireballs if not f.done or f.ticks_due
         ]
@@ -449,6 +516,8 @@ class Boss3:
             ready.append("fireball")
         if self.breath_cooldown == 0 and self._breath_reaches(player):
             ready.append("breath")
+        if self.dive_cooldown == 0:
+            ready.append("dive")
         if len(ready) > 1 and self.last_skill in ready:
             ready.remove(self.last_skill)
         if not ready:
@@ -456,13 +525,206 @@ class Boss3:
         skill = random.choice(ready)
         if skill == "fireball":
             self._start_fireball_cast(player)
-        else:
+        elif skill == "breath":
             self._start_breath_cast(player)
+        else:
+            self._start_dive_cast(player)
         self.last_skill = skill
 
     def _end_skill(self):
         self.casting = None
         self.skill_gap = BOSS3_SKILL_GAP
+
+    def _add_crater(self, x, y, radius_x):
+        self.craters.append((x, y, radius_x))
+        del self.craters[:-MAX_CRATERS]
+
+    # ---------- 스킬 3. 낙하 ----------
+    @property
+    def takeoff_radius(self):
+        return DIVE_TAKEOFF_RADIUS * self.sprite_scale
+
+    @property
+    def landing_radius(self):
+        return DIVE_LANDING_RADIUS * self.sprite_scale
+
+    @staticmethod
+    def _in_oval(x, y, center_x, center_y, radius_x):
+        radius_y = radius_x * DIVE_SQUASH
+        return ((x - center_x) / radius_x) ** 2 + ((y - center_y) / radius_y) ** 2 <= 1
+
+    @property
+    def _dive_times(self):
+        """(박참, 도약 끝, 공중 끝, 예고 끝, 고정 끝, 착지, 끝)."""
+        air_end = DIVE_TAKEOFF_TIME + DIVE_AIR_TIME
+        warning_end = air_end + DIVE_WARNING_TIME
+        lock_end = warning_end + DIVE_LOCK_TIME
+        landing = lock_end + DIVE_FALL_TIME
+        return (DIVE_KICK_TIME, DIVE_TAKEOFF_TIME, air_end, warning_end,
+                lock_end, landing, landing + DIVE_RECOVER_TIME)
+
+    def _floor_point(self, x, y):
+        """몸이 바닥 밖으로 나가지 않는 가장 가까운 발 위치."""
+        if self.floor_bounds is None:
+            return x, y
+        scale = self.sprite_scale
+        box_left, box_bottom, box_right, box_top = BODY_BOX
+        left, bottom, right, top = self.floor_bounds
+        return (
+            min(max(x, left - box_left * scale), right - box_right * scale),
+            min(max(y, bottom - box_bottom * scale), top - box_top * scale),
+        )
+
+    def _start_dive_cast(self, player):
+        foot_x, foot_y = player.hitbox_center
+        self._face(foot_x - self.x, foot_y - self.y)
+        self.casting = "dive"
+        self.cast_elapsed = 0.0
+        self.dive_cooldown = DIVE_COOLDOWN
+        self.dive_target = self._floor_point(foot_x, foot_y)
+        self.dive_kicked = self.dive_landed = False
+        self.takeoff_hit_done = self.landing_hit_done = False
+
+    def _update_dive_cast(self, player, delta_time):
+        self.cast_elapsed += delta_time
+        t = self.cast_elapsed
+        kick, takeoff_end, air_end, warning_end, lock_end, landing, end = self._dive_times
+        foot_x, foot_y = player.hitbox_center
+        if not self.dive_kicked and t >= kick:
+            # 땅을 박참: 주변 범위 피해 + 땅 갈라짐
+            self.dive_kicked = True
+            self.dive_kick_at = (self.x, self.y)
+            self.bursts.append([self.takeoff_burst, self.x, self.y, self.takeoff_radius, 0.0])
+        # 높이
+        full = DIVE_HOVER_HEIGHT * self.movement_scale
+        if t < kick:
+            self.height = 0.0
+        elif t < takeoff_end:
+            u = (t - kick) / (takeoff_end - kick)
+            self.height = full * (1 - (1 - u) ** 2)
+        elif t < lock_end:
+            self.height = full
+        elif t < landing:
+            u = (t - lock_end) / DIVE_FALL_TIME
+            self.height = full * (1 - u * u)
+        else:
+            self.height = 0.0
+        # 원이 따라다님 (공중 + 예고), 고정 뒤로는 그대로
+        if kick <= t < warning_end:
+            self.dive_target = self._floor_point(foot_x, foot_y)
+        # 몸(그림자)은 공중에서 원 쪽으로 따라가고, 떨어질 때 원 가운데로 내려앉는다
+        if t < kick:
+            pass                       # 아직 땅 위 (웅크림)
+        elif t < lock_end:
+            self._face(foot_x - self.x, foot_y - self.y)
+            target_x, target_y = self.dive_target
+            dx, dy = target_x - self.x, target_y - self.y
+            distance = math.hypot(dx, dy)
+            step = DIVE_AIR_SPEED * self.movement_scale * delta_time
+            if distance <= step:
+                self.x, self.y = target_x, target_y
+            elif distance > 0:
+                self.x += dx / distance * step
+                self.y += dy / distance * step
+            self.dive_fall_start = (self.x, self.y)
+        elif t < landing:
+            u = (t - lock_end) / DIVE_FALL_TIME
+            start_x, start_y = self.dive_fall_start
+            target_x, target_y = self.dive_target
+            self.x = start_x + (target_x - start_x) * u
+            self.y = start_y + (target_y - start_y) * u
+        elif not self.dive_landed:
+            self.dive_landed = True
+            self.x, self.y = self.dive_target
+            self.bursts.append([self.landing_burst, self.x, self.y, self.landing_radius, 0.0])
+            self._add_crater(self.x, self.y, self.landing_radius)
+        if t + FIREBALL_TIME_EPSILON >= end:
+            self._end_skill()
+
+    @property
+    def takeoff_hit_active(self):
+        kick = DIVE_KICK_TIME
+        return (
+            self.casting == "dive" and self.dive_kicked and not self.takeoff_hit_done
+            and self.cast_elapsed < kick + DIVE_HIT_WINDOW
+        )
+
+    def takeoff_hits(self, x, y):
+        return self._in_oval(x, y, *self.dive_kick_at, self.takeoff_radius)
+
+    @property
+    def landing_hit_active(self):
+        landing = self._dive_times[5]
+        return (
+            self.casting == "dive" and self.dive_landed and not self.landing_hit_done
+            and self.cast_elapsed < landing + DIVE_HIT_WINDOW
+        )
+
+    def landing_hits(self, x, y):
+        return self._in_oval(x, y, *self.dive_target, self.landing_radius)
+
+    def _update_bursts(self, delta_time):
+        for burst in self.bursts:
+            burst[4] += delta_time
+        self.bursts = [
+            b for b in self.bursts if b[4] * BURST_FPS < BURST_FRAME_COUNT
+        ]
+
+    def _dive_sprite_frame(self):
+        t = self.cast_elapsed
+        kick, takeoff_end, air_end, warning_end, lock_end, landing, end = self._dive_times
+        if t < kick:
+            return self.jump_sprite, min(1, int(t / kick * 2))
+        if t < takeoff_end:
+            frame = 2 + int((t - kick) / (takeoff_end - kick) * (JUMP_FRAME_COUNT - 2))
+            return self.jump_sprite, min(JUMP_FRAME_COUNT - 1, frame)
+        if t < lock_end:
+            return self.hover_sprite, int(self.animation_time * HOVER_FPS) % HOVER_FRAME_COUNT
+        if t < landing:
+            return self.dive_sprite, min(3, int((t - lock_end) / DIVE_FALL_TIME * 4))
+        frame = 4 + int((t - landing) / DIVE_RECOVER_TIME * 4)
+        return self.dive_sprite, min(DIVE_FRAME_COUNT - 1, frame)
+
+    def _draw_zone(self, frame, x, y, radius_x, camera_x, camera_y):
+        """보스2 레인 샤워 예고 원 (위 줄)을 타원으로 눌러 그린다."""
+        scale_x = radius_x / RAIN_ZONE_RADIUS
+        self.zone_image.clip_draw(
+            frame * RAIN_ZONE_CELL, RAIN_ZONE_CELL, RAIN_ZONE_CELL, RAIN_ZONE_CELL,
+            x - camera_x, y - camera_y,
+            RAIN_ZONE_CELL * scale_x, RAIN_ZONE_CELL * scale_x * DIVE_SQUASH,
+        )
+
+    def _draw_dive_ground(self, camera_x, camera_y):
+        for image, x, y, radius_x, elapsed in self.bursts:
+            frame = min(BURST_FRAME_COUNT - 1, int(elapsed * BURST_FPS))
+            k = 2 * radius_x / BURST_ART_WIDTH
+            image.clip_draw(
+                frame * BURST_CELL_W, 0, BURST_CELL_W, BURST_CELL_H,
+                x - camera_x,
+                y + (BURST_CENTER_FROM_TOP - BURST_CELL_H / 2) * k - camera_y,
+                BURST_CELL_W * k, BURST_CELL_H * k,
+            )
+        if self.casting != "dive":
+            return
+        t = self.cast_elapsed
+        kick, takeoff_end, air_end, warning_end, lock_end, landing, end = self._dive_times
+        if t < kick:
+            frame = min(7, int(t / kick * 8))
+            self._draw_zone(frame, self.x, self.y, self.takeoff_radius, camera_x, camera_y)
+        if air_end <= t < landing:
+            frame = min(7, int((t - air_end) / DIVE_WARNING_TIME * 8))
+            self._draw_zone(frame, *self.dive_target, self.landing_radius, camera_x, camera_y)
+        if self.height > 0:
+            # 높을수록 작고 옅은 그림자 (땅 위치)
+            full = DIVE_HOVER_HEIGHT * self.movement_scale
+            ratio = 1 - 0.4 * self.height / full
+            width = SHADOW_BODY_WIDTH * self.sprite_scale * ratio
+            self.shadow_image.opacify(0.4 + 0.5 * ratio - 0.3)
+            self.shadow_image.draw(
+                self.x - camera_x, self.y + 11 * self.sprite_scale - camera_y,
+                width, width * SHADOW_H / SHADOW_W,
+            )
+            self.shadow_image.opacify(1.0)
 
     # ---------- 스킬 2. 파이어 브레스 ----------
     def _breath_position(self, player):
@@ -615,10 +877,11 @@ class Boss3:
 
     def draw_ground_effects(self, camera_x=0, camera_y=0):
         """구덩이 -> 착탄 예고·불 장판 (캐릭터보다 먼저)."""
-        width = 2 * FIREBALL_RADIUS_X * self.map_scale / CRATER_HOLE_RATIO_W
-        height = width * self.crater_image.h / self.crater_image.w
-        for x, y in self.craters:
+        for x, y, radius_x in self.craters:
+            width = 2 * radius_x / CRATER_HOLE_RATIO_W
+            height = width * self.crater_image.h / self.crater_image.w
             self.crater_image.draw(x - camera_x, y - camera_y, width, height)
+        self._draw_dive_ground(camera_x, camera_y)
         for fireball in self.fireballs:
             fireball.draw_ground(camera_x, camera_y)
         if self.casting == "breath" and self.cast_elapsed < BREATH_WARNING_TIME:
@@ -674,6 +937,8 @@ class Boss3:
         elif self.casting == "breath":
             sprite = self.breath_sprite
             frame = self._breath_frames()[0]
+        elif self.casting == "dive":
+            sprite, frame = self._dive_sprite_frame()
         elif self.moving:
             sprite = self.walk_sprite
             frame = (
@@ -691,7 +956,7 @@ class Boss3:
             FRAME_WIDTH,
             FRAME_HEIGHT,
             self.x - camera_x,
-            self.y + (FRAME_HEIGHT / 2 - FOOT_FROM_BOTTOM) * scale - camera_y,
+            self.y + self.height + (FRAME_HEIGHT / 2 - FOOT_FROM_BOTTOM) * scale - camera_y,
             FRAME_WIDTH * scale,
             FRAME_HEIGHT * scale,
         )
