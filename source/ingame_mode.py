@@ -17,6 +17,7 @@ from boss3 import (
     DIVE_TAKEOFF_DAMAGE,
     FIRE_FLOOR_TICK_DAMAGE,
     FIREBALL_DAMAGE,
+    SKY_DAMAGE,
     Boss3,
 )
 from camera import Camera
@@ -555,6 +556,14 @@ class IngameMode(game_framework.Mode):
             and player.take_damage(DIVE_LANDING_DAMAGE)
         ):
             boss3.landing_hit_done = True
+        # 공중 브레스: 1차는 띠 위, 2차는 네모 칸 안이면 80 (각각 한 번, 불길이 붙어 있는 동안)
+        wave = boss3.sky_hit_phase()
+        if (
+            wave is not None
+            and boss3.sky_hits(wave, foot_x, foot_y)
+            and player.take_damage(SKY_DAMAGE)
+        ):
+            boss3.sky_hit_done[wave - 1] = True
 
     @staticmethod
     def _apply_boss2_attacks(boss2, player):

@@ -2,8 +2,9 @@
 
 지금 구현된 것: 대기·걷기(플레이어 쪽으로 다가감, 바라봄), 체력과 피격, 몸 충돌,
                스킬 1. 파이어 볼, 스킬 2. 파이어 브레스 (기술을 쓰는 동안은 멈춤),
-               스킬 3. 낙하 (날아올라 플레이어를 노리다 떨어짐)
-아직 없는 것: 스킬 4~5, 2페이즈.
+               스킬 3. 낙하 (날아올라 플레이어를 노리다 떨어짐),
+               스킬 4. 공중 브레스 (화면 밖에서 격자 모양으로 두 번 불을 뿜음)
+아직 없는 것: 스킬 5, 2페이즈.
 
 스프라이트 규칙 (sprites/boss3/, 1페이즈와 2페이즈 시트의 규칙이 같음):
 - 한 칸 256x200, 8프레임, 발 기준점 = 칸 아래에서 46px 위, 가로 가운데
@@ -149,6 +150,29 @@ BURST_ART_WIDTH = 180            # 땅 갈라짐 그림의 폭 (도트 원본 px
 BURST_CENTER_FROM_TOP = 74       # 갈라짐 가운데 (칸 위에서)
 SHADOW_W, SHADOW_H = 160, 44
 SHADOW_BODY_WIDTH = 130          # 땅에 있을 때 그림자 폭 (도트 원본 px)
+
+# ---------------- 스킬 4. 공중 브레스 (보스 3 스킬 기획서) ----------------
+# 이륙 1초 (스킬 3 도약 동작으로 날아올라 화면 위로 사라짐, 사라진 동안 맞지 않음)
+# -> 1차 예고 1.5초 (가로·세로 띠 격자, 띠 사이 네모 칸은 안전) -> 1차 브레스 1초 (띠 위면 80)
+# -> 2차 예고 1.5초 (네모 칸, 이번엔 띠 위가 안전) -> 2차 브레스 1초 (칸 안이면 80)
+# -> 착지 1초 (플레이어 근처 무작위 자리로 내려옴, 스킬 3 낙하 동작)
+# 격자는 바닥 전체, 띠 굵기 120 / 칸 240 (기준 화면 px = 도트 원본 40 / 80의 3배). 판정은 플레이어 발 기준.
+SKY_TAKEOFF_TIME = 1.0
+SKY_WARNING_TIME = 1.5
+SKY_BREATH_TIME = 1.0
+SKY_LAND_FALL_TIME = 0.5         # dragon_dive 0~3, 끝나는 순간 4프레임 착지
+SKY_LAND_RECOVER_TIME = 0.5      # dragon_dive 4~7 (착지 1초 = 0.5 + 0.5)
+SKY_COOLDOWN = 25.0              # 기획서
+SKY_FIRST_DELAY = 15.0           # 보스3 맵에 들어오고 첫 사용까지 (임시)
+SKY_DAMAGE = 80                  # 1차 80 / 2차 80 (기획서), 각각 한 번
+SKY_BAND = 40                    # 띠 굵기 (도트 원본 px, 드래곤과 같은 배율 -> 기준 화면 120)
+SKY_CELL = 80                    # 네모 칸 (-> 기준 화면 240)
+SKY_PERIOD = SKY_BAND + SKY_CELL
+SKY_FLAME_FRAME_COUNT = 12
+SKY_FLAME_EDGE_TIME = 0.15       # 불길 0~2 붙음 / 9~11 꺼짐에 쓰는 시간
+SKY_FLAME_LOOP_FPS = 12
+SKY_EXIT_HEIGHT = 1100           # 이 높이(기준 화면 px)까지 올라가면 화면 밖 (그리지 않음)
+SKY_LAND_MIN, SKY_LAND_MAX = 350, 550   # 착지 자리: 플레이어 발에서 이 거리 (기준 화면 px, 임시)
 
 BOSS3_SKILL_GAP = 4.0            # 기술이 끝나고 다음 기술까지 최소 간격 (보스2와 같음)
 
@@ -359,6 +383,19 @@ class Boss3:
         self.takeoff_hit_done = False
         self.landing_hit_done = False
         self.bursts = []                 # [이미지, x, y, 반지름, 지난 시간]
+        self.grid_images = {
+            name: pico2d.load_image(str(effect / f"grid_{name}.png"))
+            for name in (
+                "line_h_warning", "line_v_warning", "line_h_flame",
+                "line_v_flame", "cell_warning", "cell_flame",
+            )
+        }
+        self.sky_cooldown = SKY_FIRST_DELAY
+        self.sky_origin = (0.0, 0.0)     # 격자 기준점 (띠가 교차하는 한 점)
+        self.sky_hidden = False          # 화면 밖 (그리지 않음)
+        self.sky_landing_spot = None
+        self.sky_hit_done = [False, False]
+        self.sky_landed = False
         self.floor_bounds = floor_bounds
         self.map_scale = map_scale
         self.casting = None            # 지금 쓰는 기술 ("fireball")
@@ -399,6 +436,7 @@ class Boss3:
         if self.is_dead:
             self.casting = None
             self.height = 0.0
+            self.sky_hidden = False
             self.fireballs.clear()     # 날아가던 불덩이·불 장판은 사라지고 구덩이는 남음
         return dealt
 
@@ -432,6 +470,7 @@ class Boss3:
         self._update_fireballs(delta_time)
         self.breath_cooldown = max(0.0, self.breath_cooldown - delta_time)
         self.dive_cooldown = max(0.0, self.dive_cooldown - delta_time)
+        self.sky_cooldown = max(0.0, self.sky_cooldown - delta_time)
         self._update_bursts(delta_time)
         if not self.casting:
             self.skill_gap = max(0.0, self.skill_gap - delta_time)
@@ -441,6 +480,8 @@ class Boss3:
             self._update_breath_cast(player, delta_time)
         elif self.casting == "dive":
             self._update_dive_cast(player, delta_time)
+        elif self.casting == "sky":
+            self._update_sky_cast(player, delta_time)
         elif self.skill_gap == 0:
             self._choose_skill(player)
         if self.casting:
@@ -518,6 +559,8 @@ class Boss3:
             ready.append("breath")
         if self.dive_cooldown == 0:
             ready.append("dive")
+        if self.sky_cooldown == 0:
+            ready.append("sky")
         if len(ready) > 1 and self.last_skill in ready:
             ready.remove(self.last_skill)
         if not ready:
@@ -527,8 +570,10 @@ class Boss3:
             self._start_fireball_cast(player)
         elif skill == "breath":
             self._start_breath_cast(player)
-        else:
+        elif skill == "dive":
             self._start_dive_cast(player)
+        else:
+            self._start_sky_cast(player)
         self.last_skill = skill
 
     def _end_skill(self):
@@ -704,6 +749,7 @@ class Boss3:
                 y + (BURST_CENTER_FROM_TOP - BURST_CELL_H / 2) * k - camera_y,
                 BURST_CELL_W * k, BURST_CELL_H * k,
             )
+        self._draw_shadow(camera_x, camera_y)
         if self.casting != "dive":
             return
         t = self.cast_elapsed
@@ -714,17 +760,211 @@ class Boss3:
         if air_end <= t < landing:
             frame = min(7, int((t - air_end) / DIVE_WARNING_TIME * 8))
             self._draw_zone(frame, *self.dive_target, self.landing_radius, camera_x, camera_y)
-        if self.height > 0:
-            # 높을수록 작고 옅은 그림자 (땅 위치)
-            full = DIVE_HOVER_HEIGHT * self.movement_scale
-            ratio = 1 - 0.4 * self.height / full
-            width = SHADOW_BODY_WIDTH * self.sprite_scale * ratio
-            self.shadow_image.opacify(0.4 + 0.5 * ratio - 0.3)
-            self.shadow_image.draw(
-                self.x - camera_x, self.y + 11 * self.sprite_scale - camera_y,
-                width, width * SHADOW_H / SHADOW_W,
-            )
-            self.shadow_image.opacify(1.0)
+
+    def _draw_shadow(self, camera_x, camera_y):
+        """공중에 떠 있으면 땅 위치에 그림자 (높을수록 작고 옅음). 화면 밖이면 안 그림."""
+        if self.height <= 0 or self.sky_hidden:
+            return
+        full = DIVE_HOVER_HEIGHT * self.movement_scale
+        ratio = max(0.3, 1 - 0.4 * self.height / full)
+        width = SHADOW_BODY_WIDTH * self.sprite_scale * ratio
+        self.shadow_image.opacify(0.4 + 0.5 * ratio - 0.3)
+        self.shadow_image.draw(
+            self.x - camera_x, self.y + 11 * self.sprite_scale - camera_y,
+            width, width * SHADOW_H / SHADOW_W,
+        )
+        self.shadow_image.opacify(1.0)
+
+    # ---------- 스킬 4. 공중 브레스 ----------
+    @property
+    def _sky_times(self):
+        """(이륙 끝, 1차 예고 끝, 1차 브레스 끝, 2차 예고 끝, 2차 브레스 끝, 착지, 끝)."""
+        t1 = SKY_TAKEOFF_TIME
+        t2 = t1 + SKY_WARNING_TIME
+        t3 = t2 + SKY_BREATH_TIME
+        t4 = t3 + SKY_WARNING_TIME
+        t5 = t4 + SKY_BREATH_TIME
+        landing = t5 + SKY_LAND_FALL_TIME
+        return t1, t2, t3, t4, t5, landing, landing + SKY_LAND_RECOVER_TIME
+
+    def _start_sky_cast(self, player):
+        foot_x, foot_y = player.hitbox_center
+        self._face(foot_x - self.x, foot_y - self.y)
+        self.casting = "sky"
+        self.cast_elapsed = 0.0
+        self.sky_cooldown = SKY_COOLDOWN
+        self.sky_hidden = False
+        self.sky_landing_spot = None
+        self.sky_landed = False
+        self.sky_hit_done = [False, False]
+        # 격자 위치는 매번 무작위로 밀어 둔다 (외워서 피하지 못하게)
+        period = SKY_PERIOD * self.sprite_scale
+        left, bottom = self.floor_bounds[:2] if self.floor_bounds else (0.0, 0.0)
+        self.sky_origin = (
+            left - random.uniform(0, period),
+            bottom - random.uniform(0, period),
+        )
+
+    def _update_sky_cast(self, player, delta_time):
+        self.cast_elapsed += delta_time
+        t = self.cast_elapsed
+        takeoff_end, _, _, _, breath2_end, landing, end = self._sky_times
+        exit_height = SKY_EXIT_HEIGHT * self.movement_scale
+        if t < DIVE_KICK_TIME:
+            self.height = 0.0
+        elif t < takeoff_end:
+            u = (t - DIVE_KICK_TIME) / (takeoff_end - DIVE_KICK_TIME)
+            self.height = exit_height * u * u
+        elif t < breath2_end:
+            self.height = exit_height
+            self.sky_hidden = True
+        elif t < landing:
+            if self.sky_landing_spot is None:
+                # 플레이어 근처 무작위 자리로 내려온다
+                foot_x, foot_y = player.hitbox_center
+                angle = random.uniform(0, 2 * math.pi)
+                distance = random.uniform(SKY_LAND_MIN, SKY_LAND_MAX) * self.movement_scale
+                self.sky_landing_spot = self._floor_point(
+                    foot_x + math.cos(angle) * distance,
+                    foot_y + math.sin(angle) * distance,
+                )
+                self.x, self.y = self.sky_landing_spot
+                self._face(foot_x - self.x, foot_y - self.y)
+                self.sky_hidden = False
+            u = (t - breath2_end) / SKY_LAND_FALL_TIME
+            self.height = exit_height * (1 - u * u)
+        else:
+            self.height = 0.0
+            if not self.sky_landed:
+                self.sky_landed = True
+                self.bursts.append(
+                    [self.landing_burst, self.x, self.y, self.landing_radius, 0.0]
+                )
+        if t + FIREBALL_TIME_EPSILON >= end:
+            self._end_skill()
+
+    def _sky_phase(self):
+        """지금 단계: (1 또는 2, "warning" 또는 "flame", 그 단계에서 지난 시간) 또는 None."""
+        if self.casting != "sky":
+            return None
+        t = self.cast_elapsed
+        t1, t2, t3, t4, t5, _, _ = self._sky_times
+        if t1 <= t < t2:
+            return 1, "warning", t - t1
+        if t2 <= t < t3:
+            return 1, "flame", t - t2
+        if t3 <= t < t4:
+            return 2, "warning", t - t3
+        if t4 <= t < t5:
+            return 2, "flame", t - t4
+        return None
+
+    def sky_hit_phase(self):
+        """불길이 붙어 있고 아직 안 맞힌 단계 (1 또는 2), 없으면 None."""
+        phase = self._sky_phase()
+        if phase is None or phase[1] != "flame":
+            return None
+        wave, _, elapsed = phase
+        if self.sky_hit_done[wave - 1]:
+            return None
+        if SKY_FLAME_EDGE_TIME * 2 / 3 <= elapsed < SKY_BREATH_TIME - SKY_FLAME_EDGE_TIME:
+            return wave
+        return None
+
+    def sky_in_cell(self, x, y):
+        scale = self.sprite_scale
+        local_x = (x - self.sky_origin[0]) % (SKY_PERIOD * scale)
+        local_y = (y - self.sky_origin[1]) % (SKY_PERIOD * scale)
+        return local_x >= SKY_BAND * scale and local_y >= SKY_BAND * scale
+
+    def sky_hits(self, wave, x, y):
+        """1차는 네모 칸 밖(띠 위), 2차는 네모 칸 안이면 맞음."""
+        return self.sky_in_cell(x, y) == (wave == 2)
+
+    @staticmethod
+    def _sky_flame_frame(elapsed):
+        edge = SKY_FLAME_EDGE_TIME
+        if elapsed < edge:
+            return min(2, int(elapsed / edge * 3))
+        if elapsed < SKY_BREATH_TIME - edge:
+            return 3 + int((elapsed - edge) * SKY_FLAME_LOOP_FPS) % 6
+        return 9 + min(2, int((elapsed - (SKY_BREATH_TIME - edge)) / edge * 3))
+
+    def _draw_sky_grid(self, kind, camera_x, camera_y):
+        """kind "warning"은 바닥에(캐릭터보다 먼저), "flame"은 위에서(캐릭터보다 나중에)."""
+        phase = self._sky_phase()
+        if phase is None or phase[1] != kind:
+            return
+        wave, _, elapsed = phase
+        if kind == "warning":
+            frame = min(7, int(elapsed / SKY_WARNING_TIME * 8))
+        else:
+            frame = self._sky_flame_frame(elapsed)
+        scale = self.sprite_scale
+        band, cell, period = SKY_BAND * scale, SKY_CELL * scale, SKY_PERIOD * scale
+        # 바닥과 화면이 겹치는 곳만 그린다
+        view = (
+            camera_x, camera_y,
+            camera_x + pico2d.get_canvas_width(), camera_y + pico2d.get_canvas_height(),
+        )
+        floor = self.floor_bounds or view
+        bounds = (
+            max(view[0], floor[0]), max(view[1], floor[1]),
+            min(view[2], floor[2]), min(view[3], floor[3]),
+        )
+        if bounds[0] >= bounds[2] or bounds[1] >= bounds[3]:
+            return
+        origin_x, origin_y = self.sky_origin
+        first_x = math.floor((bounds[0] - origin_x) / period)
+        first_y = math.floor((bounds[1] - origin_y) / period)
+        last_x = math.floor((bounds[2] - origin_x) / period)
+        last_y = math.floor((bounds[3] - origin_y) / period)
+        images = self.grid_images
+        for gx in range(first_x, last_x + 1):
+            for gy in range(first_y, last_y + 1):
+                x0, y0 = origin_x + gx * period, origin_y + gy * period
+                if wave == 1:
+                    h = images["line_h_" + kind]
+                    v = images["line_v_" + kind]
+                    # 가로 띠 (교차점 오른쪽), 세로 띠 (교차점 위쪽), 교차점 (가로 띠 왼쪽 절반)
+                    self._draw_clipped(h, frame * 80, 0, 80, 40, x0 + band, y0, cell, band, bounds, camera_x, camera_y)
+                    self._draw_clipped(v, frame * 40, 0, 40, 80, x0, y0 + band, band, cell, bounds, camera_x, camera_y)
+                    self._draw_clipped(h, frame * 80, 0, 40, 40, x0, y0, band, band, bounds, camera_x, camera_y)
+                else:
+                    c = images["cell_" + kind]
+                    self._draw_clipped(c, frame * 80, 0, 80, 80, x0 + band, y0 + band, cell, cell, bounds, camera_x, camera_y)
+
+    @staticmethod
+    def _draw_clipped(image, src_x, src_y, src_w, src_h, left, bottom, width, height, bounds, camera_x, camera_y):
+        """(left, bottom, width, height) 자리에 그리되 bounds 밖은 잘라낸다 (그림도 같은 비율로 자름)."""
+        x0, y0 = max(left, bounds[0]), max(bottom, bounds[1])
+        x1, y1 = min(left + width, bounds[2]), min(bottom + height, bounds[3])
+        if x0 >= x1 or y0 >= y1:
+            return
+        fx0, fx1 = (x0 - left) / width, (x1 - left) / width
+        fy0, fy1 = (y0 - bottom) / height, (y1 - bottom) / height
+        sx0, sx1 = int(src_x + fx0 * src_w), max(int(src_x + fx0 * src_w) + 1, round(src_x + fx1 * src_w))
+        sy0, sy1 = int(src_y + fy0 * src_h), max(int(src_y + fy0 * src_h) + 1, round(src_y + fy1 * src_h))
+        image.clip_draw(
+            sx0, sy0, sx1 - sx0, sy1 - sy0,
+            (x0 + x1) / 2 - camera_x, (y0 + y1) / 2 - camera_y, x1 - x0, y1 - y0,
+        )
+
+    def _sky_sprite_frame(self):
+        """(그림, 프레임) 또는 화면 밖이면 None."""
+        if self.sky_hidden:
+            return None
+        t = self.cast_elapsed
+        takeoff_end, _, _, _, breath2_end, landing, end = self._sky_times
+        if t < DIVE_KICK_TIME:
+            return self.jump_sprite, min(1, int(t / DIVE_KICK_TIME * 2))
+        if t < takeoff_end:
+            frame = 2 + int((t - DIVE_KICK_TIME) / (takeoff_end - DIVE_KICK_TIME) * (JUMP_FRAME_COUNT - 2))
+            return self.jump_sprite, min(JUMP_FRAME_COUNT - 1, frame)
+        if t < landing:
+            return self.dive_sprite, min(3, int((t - breath2_end) / SKY_LAND_FALL_TIME * 4))
+        frame = 4 + int((t - landing) / SKY_LAND_RECOVER_TIME * 4)
+        return self.dive_sprite, min(DIVE_FRAME_COUNT - 1, frame)
 
     # ---------- 스킬 2. 파이어 브레스 ----------
     def _breath_position(self, player):
@@ -882,6 +1122,7 @@ class Boss3:
             height = width * self.crater_image.h / self.crater_image.w
             self.crater_image.draw(x - camera_x, y - camera_y, width, height)
         self._draw_dive_ground(camera_x, camera_y)
+        self._draw_sky_grid("warning", camera_x, camera_y)
         for fireball in self.fireballs:
             fireball.draw_ground(camera_x, camera_y)
         if self.casting == "breath" and self.cast_elapsed < BREATH_WARNING_TIME:
@@ -894,9 +1135,10 @@ class Boss3:
             )
 
     def draw_air_effects(self, camera_x=0, camera_y=0):
-        """날아가는 불덩이·폭발·브레스 불길 (캐릭터보다 나중에)."""
+        """날아가는 불덩이·폭발·브레스 불길·공중 브레스 불길 (캐릭터보다 나중에)."""
         for fireball in self.fireballs:
             fireball.draw_air(camera_x, camera_y)
+        self._draw_sky_grid("flame", camera_x, camera_y)
         if self.casting == "breath":
             dragon_frame, flame_frame = self._breath_frames()
             if flame_frame is not None:
@@ -939,6 +1181,11 @@ class Boss3:
             frame = self._breath_frames()[0]
         elif self.casting == "dive":
             sprite, frame = self._dive_sprite_frame()
+        elif self.casting == "sky":
+            picked = self._sky_sprite_frame()
+            if picked is None:
+                return                 # 화면 밖으로 날아가 있음
+            sprite, frame = picked
         elif self.moving:
             sprite = self.walk_sprite
             frame = (
