@@ -18,6 +18,7 @@ from boss3 import (
     FIRE_FLOOR_TICK_DAMAGE,
     FIREBALL_DAMAGE,
     SKY_DAMAGE,
+    SLAM_DAMAGE,
     Boss3,
 )
 from camera import Camera
@@ -564,6 +565,13 @@ class IngameMode(game_framework.Mode):
             and player.take_damage(SKY_DAMAGE)
         ):
             boss3.sky_hit_done[wave - 1] = True
+        # 앞발 공격: 내려치는 순간 부채꼴 안이면 90 (한 번)
+        if (
+            boss3.slam_hit_active
+            and boss3.slam_hits(foot_x, foot_y)
+            and player.take_damage(SLAM_DAMAGE)
+        ):
+            boss3.slam_hit_done = True
 
     @staticmethod
     def _apply_boss2_attacks(boss2, player):

@@ -3,8 +3,9 @@
 지금 구현된 것: 대기·걷기(플레이어 쪽으로 다가감, 바라봄), 체력과 피격, 몸 충돌,
                스킬 1. 파이어 볼, 스킬 2. 파이어 브레스 (기술을 쓰는 동안은 멈춤),
                스킬 3. 낙하 (날아올라 플레이어를 노리다 떨어짐),
-               스킬 4. 공중 브레스 (화면 밖에서 격자 모양으로 두 번 불을 뿜음)
-아직 없는 것: 스킬 5, 2페이즈.
+               스킬 4. 공중 브레스 (화면 밖에서 격자 모양으로 두 번 불을 뿜음),
+               스킬 5. 앞발 공격 (앞쪽 부채꼴 내려치기)
+아직 없는 것: 2페이즈.
 
 스프라이트 규칙 (sprites/boss3/, 1페이즈와 2페이즈 시트의 규칙이 같음):
 - 한 칸 256x200, 8프레임, 발 기준점 = 칸 아래에서 46px 위, 가로 가운데
@@ -173,6 +174,29 @@ SKY_FLAME_EDGE_TIME = 0.15       # 불길 0~2 붙음 / 9~11 꺼짐에 쓰는 시
 SKY_FLAME_LOOP_FPS = 12
 SKY_EXIT_HEIGHT = 1100           # 이 높이(기준 화면 px)까지 올라가면 화면 밖 (그리지 않음)
 SKY_LAND_MIN, SKY_LAND_MAX = 350, 550   # 착지 자리: 플레이어 발에서 이 거리 (기준 화면 px, 임시)
+
+# ---------------- 스킬 5. 앞발 공격 (보스 3 스킬 기획서) ----------------
+# 예고 0.6초 (앞발을 치켜듦, 앞쪽 120도 부채꼴 예고) -> 공격 0.2초 (정점에서 멈칫 -> 내려침, 90)
+# -> 종료 0.8초 (앞발을 내리고 원래 자세, 빈틈). 방향은 시작할 때 플레이어 쪽으로 정하고 고정.
+# 부채꼴: 꼭짓점 = 앞발, 반지름 300 (기준 화면 px = 도트 원본 100의 3배), 120도, 탑뷰라 세로 0.62배
+SLAM_WARNING_TIME = 0.6          # dragon_slam 0~3, paw_warning 8프레임
+SLAM_PAUSE_TIME = 0.1            # 4 정점에서 멈칫
+SLAM_HIT_TIME = 0.1              # 5 내려침 (피해 판정 + paw_impact)
+SLAM_RECOVER_TIME = 0.8          # 6~8
+SLAM_COOLDOWN = 6.0              # 기획서
+SLAM_FIRST_DELAY = 5.0           # 보스3 맵에 들어오고 첫 사용까지 (임시)
+SLAM_DAMAGE = 90                 # 기획서
+SLAM_RADIUS = 100                # 도트 원본 px (드래곤과 같은 배율)
+SLAM_HALF_ANGLE = math.radians(60)
+SLAM_SQUASH = 0.62
+SLAM_CELL = 208                  # paw_warning / paw_impact 한 칸, 가운데(104, 104)가 꼭짓점
+SLAM_WARNING_FRAME_COUNT = 8
+SLAM_IMPACT_FRAME_COUNT = 10
+SLAM_IMPACT_FPS = 15
+# 앞발 위치 (발 기준, 도트 원본 px): dragon_slam 5프레임에서 앞발이 땅에 닿는 자리
+PAW_POINTS = {
+    dirs.RIGHT: (57, 0), dirs.LEFT: (-57, 0), dirs.DOWN: (0, -8), dirs.UP: (0, 30),
+}
 
 BOSS3_SKILL_GAP = 4.0            # 기술이 끝나고 다음 기술까지 최소 간격 (보스2와 같음)
 
@@ -396,6 +420,14 @@ class Boss3:
         self.sky_landing_spot = None
         self.sky_hit_done = [False, False]
         self.sky_landed = False
+        self.slam_sprite = pico2d.load_image(
+            str(SPRITE_DIRECTORY / "phase1" / "dragon_slam.png")
+        )
+        self.paw_warning = pico2d.load_image(str(effect / "paw_warning.png"))
+        self.paw_impact = pico2d.load_image(str(effect / "paw_impact.png"))
+        self.slam_cooldown = SLAM_FIRST_DELAY
+        self.slam_hit_done = False
+        self.paw_impacts = []            # [x, y, 방향, 지난 시간]
         self.floor_bounds = floor_bounds
         self.map_scale = map_scale
         self.casting = None            # 지금 쓰는 기술 ("fireball")
@@ -471,6 +503,12 @@ class Boss3:
         self.breath_cooldown = max(0.0, self.breath_cooldown - delta_time)
         self.dive_cooldown = max(0.0, self.dive_cooldown - delta_time)
         self.sky_cooldown = max(0.0, self.sky_cooldown - delta_time)
+        self.slam_cooldown = max(0.0, self.slam_cooldown - delta_time)
+        for impact in self.paw_impacts:
+            impact[3] += delta_time
+        self.paw_impacts = [
+            i for i in self.paw_impacts if i[3] * SLAM_IMPACT_FPS < SLAM_IMPACT_FRAME_COUNT
+        ]
         self._update_bursts(delta_time)
         if not self.casting:
             self.skill_gap = max(0.0, self.skill_gap - delta_time)
@@ -482,6 +520,8 @@ class Boss3:
             self._update_dive_cast(player, delta_time)
         elif self.casting == "sky":
             self._update_sky_cast(player, delta_time)
+        elif self.casting == "slam":
+            self._update_slam_cast(delta_time)
         elif self.skill_gap == 0:
             self._choose_skill(player)
         if self.casting:
@@ -561,6 +601,8 @@ class Boss3:
             ready.append("dive")
         if self.sky_cooldown == 0:
             ready.append("sky")
+        if self.slam_cooldown == 0 and self._slam_reaches(player):
+            ready.append("slam")
         if len(ready) > 1 and self.last_skill in ready:
             ready.remove(self.last_skill)
         if not ready:
@@ -572,8 +614,10 @@ class Boss3:
             self._start_breath_cast(player)
         elif skill == "dive":
             self._start_dive_cast(player)
-        else:
+        elif skill == "sky":
             self._start_sky_cast(player)
+        else:
+            self._start_slam_cast(player)
         self.last_skill = skill
 
     def _end_skill(self):
@@ -774,6 +818,102 @@ class Boss3:
             width, width * SHADOW_H / SHADOW_W,
         )
         self.shadow_image.opacify(1.0)
+
+    # ---------- 스킬 5. 앞발 공격 ----------
+    @property
+    def _slam_times(self):
+        """(예고 끝, 내려침, 판정 끝, 끝)."""
+        hit = SLAM_WARNING_TIME + SLAM_PAUSE_TIME
+        return SLAM_WARNING_TIME, hit, hit + SLAM_HIT_TIME, hit + SLAM_HIT_TIME + SLAM_RECOVER_TIME
+
+    def paw_position(self, direction=None):
+        direction = self.direction if direction is None else direction
+        paw_x, paw_y = PAW_POINTS[direction]
+        scale = self.sprite_scale
+        return self.x + paw_x * scale, self.y + paw_y * scale
+
+    def _in_slam_fan(self, x, y, direction):
+        """앞발에서 앞쪽 120도, 반지름 300 부채꼴 (세로 0.62배로 눌림) 안이면 True."""
+        paw_x, paw_y = self.paw_position(direction)
+        dx, dy = x - paw_x, (y - paw_y) / SLAM_SQUASH
+        if math.hypot(dx, dy) > SLAM_RADIUS * self.sprite_scale:
+            return False
+        if dx == 0 and dy == 0:
+            return True
+        offset = (math.atan2(dy, dx) - _FACING_ANGLE[direction] + math.pi) % (2 * math.pi) - math.pi
+        return abs(offset) <= SLAM_HALF_ANGLE
+
+    def _slam_reaches(self, player):
+        foot_x, foot_y = player.hitbox_center
+        old_direction = self.direction
+        self._face(foot_x - self.x, foot_y - self.y)
+        direction = self.direction
+        self.direction = old_direction
+        return self._in_slam_fan(foot_x, foot_y, direction)
+
+    def slam_hits(self, x, y):
+        return self._in_slam_fan(x, y, self.direction)
+
+    @property
+    def slam_hit_active(self):
+        if self.casting != "slam" or self.slam_hit_done:
+            return False
+        _, hit, hit_end, _ = self._slam_times
+        return hit <= self.cast_elapsed < hit_end
+
+    def _start_slam_cast(self, player):
+        foot_x, foot_y = player.hitbox_center
+        self._face(foot_x - self.x, foot_y - self.y)   # 방향은 여기서 정하고 고정
+        self.casting = "slam"
+        self.cast_elapsed = 0.0
+        self.slam_cooldown = SLAM_COOLDOWN
+        self.slam_hit_done = False
+        self.slam_impacted = False
+
+    def _update_slam_cast(self, delta_time):
+        self.cast_elapsed += delta_time
+        _, hit, _, end = self._slam_times
+        if not self.slam_impacted and self.cast_elapsed >= hit:
+            self.slam_impacted = True
+            self.paw_impacts.append([*self.paw_position(), self.direction, 0.0])
+        if self.cast_elapsed >= end:
+            self._end_skill()
+
+    def _slam_frame(self):
+        t = self.cast_elapsed
+        warning_end, hit, hit_end, end = self._slam_times
+        if t < warning_end:
+            return min(3, int(t / warning_end * 4))
+        if t < hit:
+            return 4
+        if t < hit_end:
+            return 5
+        return min(8, 6 + int((t - hit_end) / SLAM_RECOVER_TIME * 3))
+
+    def _draw_fan(self, image, frame, x, y, direction, camera_x, camera_y):
+        """오른쪽을 향한 부채꼴 그림을 방향대로 돌려 그린다.
+        그림은 세로로 0.62배 눌려 있으므로, 위·아래를 볼 때는 돌린 뒤에도
+        화면 세로가 눌리도록 가로세로 배율을 바꿔 준다 (판정과 같은 모양)."""
+        size = SLAM_CELL * self.sprite_scale
+        if direction in (dirs.UP, dirs.DOWN):
+            width, height = size * SLAM_SQUASH, size / SLAM_SQUASH
+        else:
+            width = height = size
+        image.clip_composite_draw(
+            frame * SLAM_CELL, 0, SLAM_CELL, SLAM_CELL,
+            _FACING_ANGLE[direction], "", x - camera_x, y - camera_y, width, height,
+        )
+
+    def _draw_slam_ground(self, camera_x, camera_y):
+        if self.casting == "slam" and self.cast_elapsed < self._slam_times[1]:
+            frame = min(
+                SLAM_WARNING_FRAME_COUNT - 1,
+                int(self.cast_elapsed / SLAM_WARNING_TIME * SLAM_WARNING_FRAME_COUNT),
+            )
+            self._draw_fan(self.paw_warning, frame, *self.paw_position(), self.direction, camera_x, camera_y)
+        for x, y, direction, elapsed in self.paw_impacts:
+            frame = min(SLAM_IMPACT_FRAME_COUNT - 1, int(elapsed * SLAM_IMPACT_FPS))
+            self._draw_fan(self.paw_impact, frame, x, y, direction, camera_x, camera_y)
 
     # ---------- 스킬 4. 공중 브레스 ----------
     @property
@@ -1123,6 +1263,7 @@ class Boss3:
             self.crater_image.draw(x - camera_x, y - camera_y, width, height)
         self._draw_dive_ground(camera_x, camera_y)
         self._draw_sky_grid("warning", camera_x, camera_y)
+        self._draw_slam_ground(camera_x, camera_y)
         for fireball in self.fireballs:
             fireball.draw_ground(camera_x, camera_y)
         if self.casting == "breath" and self.cast_elapsed < BREATH_WARNING_TIME:
@@ -1181,6 +1322,8 @@ class Boss3:
             frame = self._breath_frames()[0]
         elif self.casting == "dive":
             sprite, frame = self._dive_sprite_frame()
+        elif self.casting == "slam":
+            sprite, frame = self.slam_sprite, self._slam_frame()
         elif self.casting == "sky":
             picked = self._sky_sprite_frame()
             if picked is None:
