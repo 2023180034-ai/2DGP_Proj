@@ -11,7 +11,7 @@ from boss import (
     Boss,
 )
 from boss2 import RAIN_TICK_DAMAGE, Boss2
-from boss3 import FIRE_FLOOR_TICK_DAMAGE, FIREBALL_DAMAGE, Boss3
+from boss3 import BREATH_TICK_DAMAGE, FIRE_FLOOR_TICK_DAMAGE, FIREBALL_DAMAGE, Boss3
 from camera import Camera
 from collision import push_circle_out_of_box, push_circle_out_of_circle
 import direction as dirs
@@ -531,6 +531,10 @@ class IngameMode(game_framework.Mode):
             ticks = fireball.consume_floor_ticks()
             if ticks and fireball.contains(foot_x, foot_y):
                 player.take_damage(FIRE_FLOOR_TICK_DAMAGE * ticks)
+        # 파이어 브레스: 0.5초마다 30, 원뿔 안에 몸 가운데가 있으면 (구르는 중이면 그 한 번은 무시)
+        ticks = boss3.consume_breath_ticks()
+        if ticks and boss3.breath_contains(player.x, player.y):
+            player.take_damage(BREATH_TICK_DAMAGE * ticks)
 
     @staticmethod
     def _apply_boss2_attacks(boss2, player):
