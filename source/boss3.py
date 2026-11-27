@@ -1,7 +1,8 @@
 """보스 3 (드래곤)
 
-지금 구현된 것: 대기·걷기(플레이어 쪽으로 다가감, 바라봄), 체력과 피격, 몸 충돌.
-아직 없는 것: 공격, 2페이즈.
+지금 구현된 것: 대기·걷기(플레이어 쪽으로 다가감, 바라봄), 체력과 피격, 몸 충돌,
+               스킬 1. 파이어 볼 (기술을 쓰는 동안은 멈춤)
+아직 없는 것: 스킬 2~5, 2페이즈.
 
 스프라이트 규칙 (sprites/boss3/, 1페이즈와 2페이즈 시트의 규칙이 같음):
 - 한 칸 256x200, 8프레임, 발 기준점 = 칸 아래에서 46px 위, 가로 가운데
@@ -10,6 +11,7 @@
 
 좌표: self.x, self.y = 드래곤 **발** 위치 (월드 좌표).
 """
+import json
 import math
 from pathlib import Path
 
@@ -46,6 +48,174 @@ TURN_MARGIN = 1.2
 
 SPRITE_DIRECTORY = Path(__file__).resolve().parent.parent / "sprites" / "boss3"
 
+# ---------------- 스킬 1. 파이어 볼 (스프라이트 README 기준, 비어 있는 값은 임시) ----------------
+# 멈춰서 입에 불을 모음(0~4) -> 5프레임에 플레이어 발밑을 노려 발사 (착탄 자리에 붉은 예고 원)
+# -> 날아가서 터짐(폭발 1~2프레임에 피해) -> 그 자리에 구덩이(crater)와 불 장판(초당 30)
+FIREBALL_CAST_FRAME_COUNT = 10
+FIREBALL_CAST_FPS = 10
+FIREBALL_FIRE_FRAME = 5
+FIREBALL_FIRST_DELAY = 3.0       # 보스3 맵에 들어오고 첫 사용까지 (임시)
+FIREBALL_COOLDOWN = 12.0         # 기획서
+FIREBALL_FLIGHT_TIME = 1.0       # 날아가는 시간 = 예고 시간 (기획서 1초, 거리와 상관없이 같게)
+FIREBALL_RADIUS_X = 280          # 폭발·불 장판·구덩이 가로 반지름 (기획 px)
+FIREBALL_RADIUS_Y = 174          # 세로 반지름 (탑뷰 원근으로 0.62배 눌림)
+FIREBALL_DAMAGE = 120            # 폭발 피해 (기획서)
+FIRE_FLOOR_DURATION = 4.0        # 불 장판 지속 (기획서)
+FIRE_FLOOR_TICK = 0.5
+FIRE_FLOOR_TICK_DAMAGE = 15      # 0.5초마다 15 = 초당 30 (README 값)
+FIREBALL_TIME_EPSILON = 1e-9
+MAX_CRATERS = 12                 # 남는 구덩이 개수 (넘으면 오래된 것부터 지움)
+EFFECT_SCALE = 3                 # 이펙트 도트 원본 -> 기획 px
+
+EXPLOSION_CELL = 112
+EXPLOSION_FRAME_COUNT = 10
+EXPLOSION_FPS = 14
+EXPLOSION_DAMAGE_FRAMES = (1, 2)
+EXPLOSION_ART_WIDTH = 100        # 폭발 그림의 가장 넓은 폭 (도트 원본 px)
+FLOOR_CELL_W, FLOOR_CELL_H = 112, 72
+FLOOR_FRAME_COUNT = 8
+FLOOR_FPS = 10
+FLOOR_OVAL_W, FLOOR_OVAL_H = 104, 46   # 칸 안 바닥 타원 크기
+FLOOR_OVAL_CENTER_FROM_TOP = 39
+FIREBALL_CELL = 40
+FIREBALL_FRAME_COUNT = 8
+FIREBALL_FPS = 14
+CRATER_HOLE_RATIO_W = 0.59       # crater.png 폭에서 구덩이가 차지하는 비율
+RAIN_ZONE_CELL = 144             # 예고 원: 보스2 boss2_rain_zone.png (위 줄)
+RAIN_ZONE_RADIUS = 66.5
+
+with open(SPRITE_DIRECTORY / "mouth_positions.json", encoding="utf-8") as _file:
+    MOUTH_POSITIONS = json.load(_file)   # 칸 안 입 위치 (그림 위 기준)
+_MOUTH_KEY = {dirs.DOWN: "down", dirs.LEFT: "left", dirs.RIGHT: "right", dirs.UP: "up"}
+
+
+class Fireball:
+    """날아가는 불덩이 -> 폭발 -> 불 장판. 착탄 지점 (tx, ty) 바닥 좌표."""
+
+    images = {}
+
+    def __init__(self, start_x, start_y, target_x, target_y, map_scale):
+        if not Fireball.images:
+            effect = SPRITE_DIRECTORY / "effect"
+            Fireball.images = {
+                "ball": pico2d.load_image(str(effect / "fireball.png")),
+                "explosion": pico2d.load_image(str(effect / "fireball_explosion.png")),
+                "floor": pico2d.load_image(str(effect / "fire_floor.png")),
+                "warning": pico2d.load_image(str(SPRITE_DIRECTORY.parent / "boss2" / "boss2_rain_zone.png")),
+            }
+        self.start_x, self.start_y = start_x, start_y
+        self.x, self.y = target_x, target_y
+        self.map_scale = map_scale
+        self.elapsed = 0.0
+        self.exploded_at = None
+        self.explosion_hit_done = False
+        self.next_tick = None
+        self.ticks_due = 0
+        self.crater_made = False
+
+    @property
+    def radius_x(self):
+        return FIREBALL_RADIUS_X * self.map_scale
+
+    @property
+    def radius_y(self):
+        return FIREBALL_RADIUS_Y * self.map_scale
+
+    def contains(self, x, y):
+        return ((x - self.x) / self.radius_x) ** 2 + ((y - self.y) / self.radius_y) ** 2 <= 1
+
+    @property
+    def flying(self):
+        return self.elapsed < FIREBALL_FLIGHT_TIME
+
+    @property
+    def explosion_frame(self):
+        if self.exploded_at is None:
+            return None
+        return int((self.elapsed - self.exploded_at) * EXPLOSION_FPS)
+
+    @property
+    def explosion_damage_active(self):
+        frame = self.explosion_frame
+        return (
+            frame is not None
+            and not self.explosion_hit_done
+            and EXPLOSION_DAMAGE_FRAMES[0] <= frame <= EXPLOSION_DAMAGE_FRAMES[-1]
+        )
+
+    @property
+    def floor_on(self):
+        return (
+            self.exploded_at is not None
+            and self.elapsed - self.exploded_at
+            < FIRE_FLOOR_DURATION - FIREBALL_TIME_EPSILON
+        )
+
+    @property
+    def done(self):
+        return self.exploded_at is not None and not self.floor_on and self.explosion_frame >= EXPLOSION_FRAME_COUNT
+
+    def consume_floor_ticks(self):
+        ticks, self.ticks_due = self.ticks_due, 0
+        return ticks
+
+    def update(self, delta_time):
+        self.elapsed += delta_time
+        if self.exploded_at is None and not self.flying:
+            self.exploded_at = FIREBALL_FLIGHT_TIME
+            self.next_tick = self.exploded_at + FIRE_FLOOR_TICK
+        if self.next_tick is not None:
+            end = self.exploded_at + FIRE_FLOOR_DURATION
+            while (
+                self.next_tick <= self.elapsed + FIREBALL_TIME_EPSILON
+                and self.next_tick <= end + FIREBALL_TIME_EPSILON
+            ):
+                self.ticks_due += 1
+                self.next_tick += FIRE_FLOOR_TICK
+
+    def draw_ground(self, camera_x, camera_y):
+        sx, sy = self.x - camera_x, self.y - camera_y
+        if self.flying:
+            # 착탄 예고: 붉은 원이 점점 진해짐 (타원으로 눌러 그림)
+            frame = min(7, int(self.elapsed / FIREBALL_FLIGHT_TIME * 8))
+            scale_x = self.radius_x / RAIN_ZONE_RADIUS
+            scale_y = self.radius_y / RAIN_ZONE_RADIUS
+            Fireball.images["warning"].clip_draw(
+                frame * RAIN_ZONE_CELL, RAIN_ZONE_CELL, RAIN_ZONE_CELL, RAIN_ZONE_CELL,
+                sx, sy, RAIN_ZONE_CELL * scale_x, RAIN_ZONE_CELL * scale_y,
+            )
+        elif self.floor_on:
+            frame = int((self.elapsed - self.exploded_at) * FLOOR_FPS) % FLOOR_FRAME_COUNT
+            scale_x = 2 * self.radius_x / FLOOR_OVAL_W
+            scale_y = 2 * self.radius_y / FLOOR_OVAL_H
+            center_shift = (FLOOR_OVAL_CENTER_FROM_TOP - FLOOR_CELL_H / 2) * scale_y
+            Fireball.images["floor"].clip_draw(
+                frame * FLOOR_CELL_W, 0, FLOOR_CELL_W, FLOOR_CELL_H,
+                sx, sy + center_shift, FLOOR_CELL_W * scale_x, FLOOR_CELL_H * scale_y,
+            )
+
+    def draw_air(self, camera_x, camera_y):
+        if self.flying:
+            t = self.elapsed / FIREBALL_FLIGHT_TIME
+            x = self.start_x + (self.x - self.start_x) * t
+            y = self.start_y + (self.y - self.start_y) * t
+            angle = math.atan2(self.y - self.start_y, self.x - self.start_x)
+            frame = int(self.elapsed * FIREBALL_FPS) % FIREBALL_FRAME_COUNT
+            size = FIREBALL_CELL * EFFECT_SCALE * self.map_scale
+            Fireball.images["ball"].clip_composite_draw(
+                frame * FIREBALL_CELL, 0, FIREBALL_CELL, FIREBALL_CELL,
+                angle, "", x - camera_x, y - camera_y, size, size,
+            )
+        else:
+            frame = self.explosion_frame
+            if frame is not None and frame < EXPLOSION_FRAME_COUNT:
+                size = EXPLOSION_CELL * 2 * self.radius_x / EXPLOSION_ART_WIDTH
+                Fireball.images["explosion"].clip_draw(
+                    frame * EXPLOSION_CELL, 0, EXPLOSION_CELL, EXPLOSION_CELL,
+                    self.x - camera_x, self.y - camera_y, size, size * 0.8,
+                )
+
+
 
 class Boss3:
     def __init__(
@@ -56,6 +226,7 @@ class Boss3:
         world_scale=1.0,
         max_hp=BOSS3_MAX_HP,
         floor_bounds=None,
+        map_scale=1.0,
     ):
         """floor_bounds: 몸(BODY_BOX)이 나가지 못하는 바닥 범위 (성벽). 돌무더기와는 충돌하지 않음."""
         self.idle_sprite = pico2d.load_image(
@@ -70,7 +241,20 @@ class Boss3:
         self.walk_sprite = pico2d.load_image(
             str(SPRITE_DIRECTORY / "phase1" / "dragon_walk.png")
         )
+        self.fireball_sprite = pico2d.load_image(
+            str(SPRITE_DIRECTORY / "phase1" / "dragon_fireball.png")
+        )
+        self.crater_image = pico2d.load_image(
+            str(SPRITE_DIRECTORY.parent / "map" / "crater.png")
+        )
         self.floor_bounds = floor_bounds
+        self.map_scale = map_scale
+        self.casting = None            # 지금 쓰는 기술 ("fireball")
+        self.cast_elapsed = 0.0
+        self.fireball_fired = False
+        self.fireball_cooldown = FIREBALL_FIRST_DELAY
+        self.fireballs = []
+        self.craters = []              # 파이어 볼이 남긴 구덩이 (x, y)
         self.animation_time = 0.0
         self.walk_animation_time = 0.0
         self.moving = False
@@ -99,6 +283,9 @@ class Boss3:
             return 0
         dealt = min(self.hp, amount)
         self.hp -= dealt
+        if self.is_dead:
+            self.casting = None
+            self.fireballs.clear()     # 날아가던 불덩이·불 장판은 사라지고 구덩이는 남음
         return dealt
 
     def get_bb(self):
@@ -127,10 +314,18 @@ class Boss3:
 
     def update(self, player, delta_time):
         self.animation_time += delta_time
+        self.moving = False
+        self._update_fireballs(delta_time)
+        if self.casting == "fireball":
+            self._update_fireball_cast(player, delta_time)
+        elif self.fireball_cooldown == 0:
+            self._start_fireball_cast(player)
+        if self.casting:
+            self.walk_animation_time = 0.0
+            return                     # 기술을 쓰는 동안은 멈춤
         foot_x, foot_y = player.hitbox_center
         dx, dy = foot_x - self.x, foot_y - self.y
         self._face(dx, dy)
-        self.moving = False
         left, bottom, right, top = self.get_bb()
         gap = math.hypot(
             foot_x - min(max(foot_x, left), right),
@@ -151,6 +346,63 @@ class Boss3:
             self.walk_animation_time += delta_time
         else:
             self.walk_animation_time = 0.0
+
+    # ---------- 스킬 1. 파이어 볼 ----------
+    def _update_fireballs(self, delta_time):
+        self.fireball_cooldown = max(0.0, self.fireball_cooldown - delta_time)
+        for fireball in self.fireballs:
+            fireball.update(delta_time)
+            if fireball.exploded_at is not None and not fireball.crater_made:
+                fireball.crater_made = True
+                self.craters.append((fireball.x, fireball.y))
+                del self.craters[:-MAX_CRATERS]
+        self.fireballs = [
+            f for f in self.fireballs if not f.done or f.ticks_due
+        ]
+
+    def _start_fireball_cast(self, player):
+        foot_x, foot_y = player.hitbox_center
+        self._face(foot_x - self.x, foot_y - self.y)
+        self.casting = "fireball"
+        self.cast_elapsed = 0.0
+        self.fireball_fired = False
+        self.fireball_cooldown = FIREBALL_COOLDOWN
+
+    def _update_fireball_cast(self, player, delta_time):
+        self.cast_elapsed += delta_time
+        frame = int(self.cast_elapsed * FIREBALL_CAST_FPS)
+        if not self.fireball_fired and frame >= FIREBALL_FIRE_FRAME:
+            self.fireball_fired = True
+            mouth_x, mouth_y = self.mouth_position("fireball", FIREBALL_FIRE_FRAME)
+            target_x, target_y = player.hitbox_center   # 쏘는 순간 플레이어 발밑
+            self.fireballs.append(
+                Fireball(mouth_x, mouth_y, target_x, target_y, self.map_scale)
+            )
+        if frame >= FIREBALL_CAST_FRAME_COUNT:
+            self.casting = None
+
+    def mouth_position(self, animation, frame):
+        """그 동작·프레임의 입 위치 (월드 좌표, 그림에서 보이는 높이)."""
+        mouth_x, mouth_y = MOUTH_POSITIONS[animation][_MOUTH_KEY[self.direction]][frame]
+        scale = self.sprite_scale
+        return (
+            self.x + (mouth_x - FRAME_WIDTH / 2) * scale,
+            self.y + (FRAME_HEIGHT - FOOT_FROM_BOTTOM - mouth_y) * scale,
+        )
+
+    def draw_ground_effects(self, camera_x=0, camera_y=0):
+        """구덩이 -> 착탄 예고·불 장판 (캐릭터보다 먼저)."""
+        width = 2 * FIREBALL_RADIUS_X * self.map_scale / CRATER_HOLE_RATIO_W
+        height = width * self.crater_image.h / self.crater_image.w
+        for x, y in self.craters:
+            self.crater_image.draw(x - camera_x, y - camera_y, width, height)
+        for fireball in self.fireballs:
+            fireball.draw_ground(camera_x, camera_y)
+
+    def draw_air_effects(self, camera_x=0, camera_y=0):
+        """날아가는 불덩이·폭발 (캐릭터보다 나중에)."""
+        for fireball in self.fireballs:
+            fireball.draw_air(camera_x, camera_y)
 
     def _clamp_to_floor(self):
         if self.floor_bounds is None:
@@ -174,7 +426,13 @@ class Boss3:
 
     def draw(self, camera_x=0, camera_y=0):
         scale = self.sprite_scale
-        if self.moving:
+        if self.casting == "fireball":
+            sprite = self.fireball_sprite
+            frame = min(
+                FIREBALL_CAST_FRAME_COUNT - 1,
+                int(self.cast_elapsed * FIREBALL_CAST_FPS),
+            )
+        elif self.moving:
             sprite = self.walk_sprite
             frame = (
                 int(self.walk_animation_time * WALK_ANIMATION_FPS)

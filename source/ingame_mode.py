@@ -11,7 +11,7 @@ from boss import (
     Boss,
 )
 from boss2 import RAIN_TICK_DAMAGE, Boss2
-from boss3 import Boss3
+from boss3 import FIRE_FLOOR_TICK_DAMAGE, FIREBALL_DAMAGE, Boss3
 from camera import Camera
 from collision import push_circle_out_of_box, push_circle_out_of_circle
 import direction as dirs
@@ -145,6 +145,7 @@ class IngameMode(game_framework.Mode):
                 direction=dirs.DOWN,
                 world_scale=character_zoom,
                 floor_bounds=floor_bounds,
+                map_scale=unit,
             )
             collision = json.loads(
                 BOSS3_COLLISION_PATH.read_text(encoding="utf-8")
@@ -287,6 +288,7 @@ class IngameMode(game_framework.Mode):
             self._resolve_pillar_collision(player, pillar)
         if self.boss3 is not None and not self.boss3.is_dead:
             self._update_boss3(player, delta_time)
+            self._apply_boss3_attacks(self.boss3, player)
             self._apply_player_attacks(
                 player, self.boss3, player.consume_skill_hit_events()
             )
@@ -515,6 +517,22 @@ class IngameMode(game_framework.Mode):
             )
 
     @staticmethod
+    def _apply_boss3_attacks(boss3, player):
+        foot_x, foot_y = player.hitbox_center
+        for fireball in boss3.fireballs:
+            # 폭발 1~2프레임: 타원 안이면 한 번 피해 (구르기 중이면 다음 프레임까지 기회가 남음)
+            if (
+                fireball.explosion_damage_active
+                and fireball.contains(foot_x, foot_y)
+                and player.take_damage(FIREBALL_DAMAGE)
+            ):
+                fireball.explosion_hit_done = True
+            # 불 장판: 0.5초마다 15 (구르는 중이면 그 한 번은 무시)
+            ticks = fireball.consume_floor_ticks()
+            if ticks and fireball.contains(foot_x, foot_y):
+                player.take_damage(FIRE_FLOOR_TICK_DAMAGE * ticks)
+
+    @staticmethod
     def _apply_boss2_attacks(boss2, player):
         # 레인 샤워: 비가 내리는 동안 0.5초마다, 원 안에 발이 있으면 피해 (구르기 중에는 무시)
         foot_x, foot_y = player.hitbox_center
@@ -580,6 +598,8 @@ class IngameMode(game_framework.Mode):
             self.boss.draw(self.camera.x, self.camera.y)
         if self.boss2 is not None:
             self.boss2.draw_ground_effects(self.camera.x, self.camera.y)
+        if self.boss3 is not None:
+            self.boss3.draw_ground_effects(self.camera.x, self.camera.y)
         if self.pillars or self.boss3 is not None:
             self._draw_with_pillars()
         else:
@@ -588,6 +608,8 @@ class IngameMode(game_framework.Mode):
             self.boss.draw_slam_effects(self.camera.x, self.camera.y)
         if self.boss2 is not None:
             self.boss2.draw_air_effects(self.camera.x, self.camera.y)
+        if self.boss3 is not None:
+            self.boss3.draw_air_effects(self.camera.x, self.camera.y)
         camera_x, camera_y = self.camera.x, self.camera.y
         HitEffect.to_screen = staticmethod(
             lambda x, y: (x - camera_x, y - camera_y)
