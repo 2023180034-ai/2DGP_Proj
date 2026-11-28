@@ -20,8 +20,16 @@ WALK_FRAME_COUNT = 8
 WALK_ANIMATION_FPS = 10
 RUN_FRAME_COUNT = 8
 RUN_ANIMATION_FPS = 20
-ROLL_FRAME_COUNT = 10  # 대쉬 (예전 구르기 자리: 같은 길이, 그동안 무적)
-ROLL_ANIMATION_FPS = 20
+# 대쉬 (스페이스): 순간이동처럼 0.1초 만에 거의 다 가고, 잠깐 멈춰 서며 지나온 자리에 잔상이 남음
+DASH_DISTANCE = 300  # 가는 거리 (예전 구르기와 같음: 0.5초 x 이동 속도 2배)
+DASH_BURST_TIME = 0.1  # 이 시간 안에 거의 다 감 (처음이 가장 빠름)
+DASH_DURATION = 0.35  # 대쉬 동작 전체 (이 동안 다른 행동 못 함)
+DASH_INVULNERABLE_TIME = 0.5  # 무적 시간 (예전 구르기와 같아서 보스 공격 피하기는 그대로)
+DASH_BURST_FRAMES = (3, 4)  # 대쉬 그림에서 쓰는 프레임: 튀어 나갈 때(질주)
+DASH_STOP_FRAMES = (7, 8, 9)  # 멈춰 설 때(제동 -> 대기)
+DASH_GHOST_COUNT = 4  # 출발점부터 지나온 길에 남는 잔상 수
+DASH_GHOST_COLOR = (150, 140, 235)  # 잔상 색 (보랏빛 그림자)
+DASH_GHOST_FRAME = 2  # 잔상은 달리기 그림의 이 프레임
 ATTACK_FRAME_COUNT = 12
 ATTACK_ANIMATION_FPS = 12
 SKILL_FRAME_COUNT = 18
@@ -37,8 +45,6 @@ DEATH_ANIMATION_DURATION = DEATH_FRAME_COUNT / DEATH_ANIMATION_FPS
 MOVE_SPEED = 300
 RUN_SPEED_MULTIPLIER = 1.3
 ATTACK_MOVE_SPEED_MULTIPLIER = 0.7
-ROLL_DURATION = ROLL_FRAME_COUNT / ROLL_ANIMATION_FPS
-ROLL_SPEED_MULTIPLIER = 2
 ATTACK_DURATION = ATTACK_FRAME_COUNT / ATTACK_ANIMATION_FPS
 PLAYER_MAX_HP = 100
 PLAYER_GOLD_RATE = 1.0  # 획득 골드 = 보스에게 입힌 피해 x 배율
@@ -140,6 +146,8 @@ class Player:
         self.roll_elapsed = 0
         self.roll_dx = 0
         self.roll_dy = 0
+        self.dash_start = (0.0, 0.0)  # 대쉬를 시작한 자리 (잔상)
+        self.dash_age = DASH_INVULNERABLE_TIME  # 대쉬를 시작하고 지난 시간 (무적 판정)
         self.attacking = False
         self.attack_elapsed = 0
         self.attack_hit_applied = False
@@ -212,7 +220,7 @@ class Player:
 
     @property
     def is_invulnerable(self):
-        return self.rolling
+        return self.rolling or self.dash_age < DASH_INVULNERABLE_TIME
 
     @property
     def is_dead(self):
@@ -361,6 +369,8 @@ class Player:
         self.roll_dy = dy / distance
         self.rolling = True
         self.roll_elapsed = 0
+        self.dash_age = 0.0
+        self.dash_start = (self.x, self.y)
 
     def _start_attack(self):
         if self.rolling or self.attacking or self.skill_attacking:
@@ -418,14 +428,14 @@ class Player:
             pico2d.get_canvas_height() / BASE_SCREEN_HEIGHT * self.world_scale
         )
 
+        self.dash_age = min(self.dash_age + delta_time, DASH_INVULNERABLE_TIME)
         if self.rolling:
-            roll_delta = min(delta_time, ROLL_DURATION - self.roll_elapsed)
-            roll_speed = MOVE_SPEED * ROLL_SPEED_MULTIPLIER * screen_scale
-            self.x += self.roll_dx * roll_speed * roll_delta
-            self.y += self.roll_dy * roll_speed * roll_delta
-            self.roll_elapsed += roll_delta
-            if self.roll_elapsed >= ROLL_DURATION - 1e-9:
-                self.roll_elapsed = ROLL_DURATION
+            before = _dash_progress(self.roll_elapsed)
+            self.roll_elapsed = min(self.roll_elapsed + delta_time, DASH_DURATION)
+            step = (_dash_progress(self.roll_elapsed) - before) * DASH_DISTANCE * screen_scale
+            self.x += self.roll_dx * step
+            self.y += self.roll_dy * step
+            if self.roll_elapsed >= DASH_DURATION - 1e-9:
                 self.rolling = False
         else:
             dx = 0
@@ -534,10 +544,12 @@ class Player:
             )
         elif self.rolling:
             sprite = self.roll_sprite
-            frame = min(
-                int(self.roll_elapsed * ROLL_ANIMATION_FPS),
-                ROLL_FRAME_COUNT - 1,
-            )
+            if self.roll_elapsed < DASH_BURST_TIME:
+                frames, part = DASH_BURST_FRAMES, self.roll_elapsed / DASH_BURST_TIME
+            else:
+                frames = DASH_STOP_FRAMES
+                part = (self.roll_elapsed - DASH_BURST_TIME) / (DASH_DURATION - DASH_BURST_TIME)
+            frame = frames[min(int(part * len(frames)), len(frames) - 1)]
         elif self.skill_attacking:
             sprite = self.skill_sprite
             frame = min(
@@ -567,6 +579,8 @@ class Player:
             frame = int(self.animation_time * IDLE_ANIMATION_FPS) % IDLE_FRAME_COUNT
         # 방향 값이 곧 스프라이트 시트 행 번호 (direction.py 참고)
         size = SPRITE_CELL * SPRITE_SCALE * screen_scale
+        if self.rolling and not self.is_dead:
+            self._draw_dash_ghosts(camera_x, camera_y, size, screen_scale)
         sprite.clip_draw(
             frame * SPRITE_CELL,
             self.direction * SPRITE_CELL,
@@ -577,3 +591,36 @@ class Player:
             size,
             size,
         )
+
+    def _draw_dash_ghosts(self, camera_x, camera_y, size, screen_scale):
+        """대쉬 잔상: 출발점부터 지금 자리까지 보랏빛 그림자, 멈춰 서는 동안 옅어지며 사라짐."""
+        if self.roll_elapsed < DASH_BURST_TIME:
+            fade = 1.0
+        else:
+            fade = 1 - (self.roll_elapsed - DASH_BURST_TIME) / (DASH_DURATION - DASH_BURST_TIME)
+        if fade <= 0:
+            return
+        sprite = self.run_sprite  # 몸을 숙인 달리기 자세 (대쉬 그림은 자체 잔상·속도선이 있어 겹치면 지저분함)
+        start_x, start_y = self.dash_start
+        pico2d.pico2d.SDL_SetTextureColorMod(sprite.texture, *DASH_GHOST_COLOR)
+        for k in range(DASH_GHOST_COUNT):
+            t = k / DASH_GHOST_COUNT  # 0 = 출발점 (가장 옅음)
+            sprite.opacify(fade * (0.2 + 0.4 * t))
+            sprite.clip_draw(
+                DASH_GHOST_FRAME * SPRITE_CELL,
+                self.direction * SPRITE_CELL,
+                SPRITE_CELL,
+                SPRITE_CELL,
+                start_x + (self.x - start_x) * t - camera_x,
+                start_y + (self.y - start_y) * t - camera_y - SPRITE_FOOT_SHIFT * screen_scale,
+                size,
+                size,
+            )
+        pico2d.pico2d.SDL_SetTextureColorMod(sprite.texture, 255, 255, 255)
+        sprite.opacify(1.0)
+
+
+def _dash_progress(elapsed):
+    """대쉬 시작부터 elapsed초 동안 간 비율 (0~1): 처음이 가장 빠르고 DASH_BURST_TIME에 끝."""
+    u = min(1.0, elapsed / DASH_BURST_TIME)
+    return 1 - (1 - u) ** 3
