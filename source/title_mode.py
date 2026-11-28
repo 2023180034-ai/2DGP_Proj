@@ -19,6 +19,7 @@ from sound_test_mode import SoundTestMode
 SCREEN_W, SCREEN_H = game_framework.SCREEN_WIDTH, game_framework.SCREEN_HEIGHT
 BOLD_FONT = r"C:\Windows\Fonts\malgunbd.ttf"
 
+MENU_MUSIC = "calm_music"              # 메뉴 배경음 (불러오기·새 게임·설정 창에서도 이어서 나옴)
 GAME_TITLE = ("보스", "러시")          # 두 줄, 두 번째 줄은 오른쪽 아래로 비켜서
 TITLE_FONT_SIZE = 150
 TITLE_LINES = ((185, 937), (523, 709))  # 각 줄 왼쪽 x, 가운데 y
@@ -55,6 +56,7 @@ class TitleMode(game_framework.Mode):
     def enter(self):
         self.scene = IngameMode(demo=True)
         self.scene.enter()
+        sound.ensure_music(MENU_MUSIC)        # 사망 후 '메인으로'면 이미 나오던 곡이 그대로 이어짐
         self.title_font = pico2d.load_font(BOLD_FONT, TITLE_FONT_SIZE)
         self.button_font = pico2d.load_font(BOLD_FONT, BUTTON_FONT_SIZE)
         self.toast_font = pico2d.load_font(BOLD_FONT, 30)
@@ -106,6 +108,9 @@ class TitleMode(game_framework.Mode):
             game_framework.push_mode(SettingsMode())   # 설정 창 (뒤로가기·ESC로 돌아옴)
         elif action == "quit":
             game_framework.quit()
+
+    def resume(self):
+        sound.ensure_music(MENU_MUSIC)        # 사운드 테스트 룸에서 돌아올 때 다시 켬
 
     def _show_toast(self, text):
         self.toast = text

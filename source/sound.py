@@ -4,6 +4,7 @@
   play()는 재생 채널 번호를 돌려줌 -> 긴 소리는 sound.stop(채널)로 중간에 끊을 수 있음
 - stop_all() / pause_all() / resume_all(): 효과음 전체 (맵을 바꾸거나 게임이 멈출 때)
 - 배경음: sound.play_music("파일이름") / sound.stop_music()
+  ensure_music(이름): 이미 그 곡이 나오고 있으면 그대로, 아니면 서서히 켬 / fade_out_music(초): 서서히 끔
 - 볼륨은 0.0 ~ 1.0
   실제 크기 = 소리마다 기본 볼륨 x 종류(효과음·배경음) 볼륨 x 전체 볼륨, 음소거면 0
 - 설정을 바꾸면 이미 읽어 둔 소리에도 바로 반영됨
@@ -30,10 +31,16 @@ SFX_BASE_VOLUME = {
     "knife_swish": 0.5,
     "boss_hit": 0.55,         # 보스가 맞을 때 (Pixabay)
     "ui_click": 0.6,          # 버튼 누를 때 (Pixabay)
+    "player_hit": 0.5,        # 플레이어 피격 (Pixabay 'body drop'에서 첫 '쿵'만 자름)
     "shield_slam": 0.2,       # 보스1 방패 내려찍기 (Pixabay)
     "player_death": 0.3,      # 플레이어 사망 (Pixabay 음악을 낮추고 중간에 줄여 끝냄)
     "fireball_impact": 0.6,   # 보스3 파이어 볼 (Pixabay)
     "fire_breath": 0.45,      # 보스3 파이어 브레스 (fireball_impact를 길게 편집한 5.5초)
+}
+
+# 배경음마다 기본 볼륨 (0.0 ~ 1.0), 실제 크기 = 기본 볼륨 x 음악 볼륨 x 전체 볼륨
+MUSIC_BASE_VOLUME = {
+    "calm_music": 0.5,        # 메뉴·사망 후·강화 배경음 (Pixabay)
 }
 
 # 사운드 테스트 룸에 보여 줄 이름과 쓰는 곳 (이름 -> (표시 이름, 쓰는 곳, "sfx" 또는 "music"))
@@ -41,17 +48,20 @@ SFX_BASE_VOLUME = {
 SOUND_INFO = {
     "knife_swish": ("칼 휘두르기", "플레이어 Z 공격 · X 연속베기 (휘두를 때마다)", "sfx"),
     "boss_hit": ("보스 피격", "보스1·2·3이 맞을 때", "sfx"),
+    "player_hit": ("플레이어 피격", "플레이어가 맞을 때 (죽는 한 방은 사망음만)", "sfx"),
     "shield_slam": ("방패 내려찍기", "보스1 방패 내려찍기 (방패가 땅에 닿을 때)", "sfx"),
     "player_death": ("플레이어 사망", "죽어서 사망 화면이 뜰 때", "sfx"),
     "fireball_impact": ("파이어 볼", "보스3 파이어 볼 (날아와서 폭발)", "sfx"),
     "fire_breath": ("파이어 브레스", "보스3 파이어 브레스 (5.5초)", "sfx"),
     "ui_click": ("버튼 클릭", "메뉴·창 버튼을 누를 때", "sfx"),
+    "calm_music": ("잔잔한 배경음", "메인 화면·불러오기·설정 등 메뉴, 사망 후·강화 창 (전투 중엔 없음)", "music"),
 }
 
 _settings = {"master": 1.0, "sfx": 1.0, "music": 1.0, "muted": False}
 _sfx = {}                        # 이름 -> pico2d Wav (못 읽으면 None)
 _music = None                    # 지금 배경음 (pico2d Music)
 _music_name = None
+_fading_music = []               # 서서히 꺼지는 중인 곡 (다 꺼질 때까지 메모리에서 풀지 않음)
 _music_base = 1.0
 
 
@@ -173,8 +183,8 @@ def set_sfx_base_volume(name, volume):
 
 
 # ---------- 배경음 ----------
-def play_music(name, volume=1.0, repeat=True):
-    """배경음을 바꿔 튼다. volume은 이 곡의 기본 볼륨."""
+def play_music(name, volume=None, repeat=True, fade_in=0.0):
+    """배경음을 바꿔 튼다. volume: 이 곡의 기본 볼륨 (없으면 MUSIC_BASE_VOLUME), fade_in: 서서히 커지는 시간(초)."""
     global _music, _music_base, _music_name
     stop_music()
     try:
@@ -182,13 +192,33 @@ def play_music(name, volume=1.0, repeat=True):
     except Exception:
         _music = None
         return
-    _music_base = _clamp(volume)
+    _music_base = _clamp(MUSIC_BASE_VOLUME.get(name, 1.0) if volume is None else volume)
     _music_name = name
     _music.set_volume(_level("music", _music_base))
-    if repeat:
-        _music.repeat_play()
+    loops = -1 if repeat else 1
+    if fade_in > 0:
+        pico2d_core.Mix_FadeInMusic(_music.music, loops, int(fade_in * 1000))
     else:
-        _music.play()
+        pico2d_core.Mix_PlayMusic(_music.music, loops)
+
+
+def ensure_music(name, fade_in=1.5):
+    """그 곡이 이미 나오고 있으면 그대로 두고(화면을 옮겨도 끊기지 않게), 아니면 서서히 켬."""
+    if music_playing(name):
+        return
+    play_music(name, fade_in=fade_in)
+
+
+def fade_out_music(seconds=1.0):
+    """지금 배경음을 서서히 끔."""
+    global _music, _music_name
+    if _music is None:
+        return
+    pico2d_core.Mix_FadeOutMusic(int(seconds * 1000))
+    _fading_music.append(_music)
+    del _fading_music[:-2]
+    _music = None
+    _music_name = None
 
 
 def stop_music():
@@ -200,6 +230,7 @@ def stop_music():
 
 
 def music_playing(name=None):
+    """배경음이 나오는 중인지 (서서히 꺼지는 중이면 아님)."""
     playing = _music is not None and bool(pico2d_core.Mix_PlayingMusic())
     return playing and (name is None or name == _music_name)
 
@@ -230,7 +261,9 @@ def volume_tags(name):
 
 
 def base_volume(name):
-    return SFX_BASE_VOLUME.get(name, 1.0) if SOUND_INFO.get(name, (0, 0, "sfx"))[2] == "sfx" else 1.0
+    if SOUND_INFO.get(name, (0, 0, "sfx"))[2] == "music":
+        return MUSIC_BASE_VOLUME.get(name, 1.0)
+    return SFX_BASE_VOLUME.get(name, 1.0)
 
 
 def file_name(name):
@@ -238,7 +271,14 @@ def file_name(name):
 
 
 def length(name):
-    """효과음 길이 (초). 못 읽으면 None."""
+    """소리 길이 (초). 못 읽으면 None."""
+    if SOUND_INFO.get(name, (0, 0, "sfx"))[2] == "music":
+        try:
+            music = pico2d.load_music(str(_find_file(name)))
+            seconds = pico2d_core.Mix_MusicDuration(music.music)
+            return seconds if seconds > 0 else None
+        except Exception:
+            return None
     wav = load(name)
     if wav is None:
         return None

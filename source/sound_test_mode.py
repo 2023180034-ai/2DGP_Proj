@@ -39,6 +39,7 @@ class SoundTestMode(game_framework.Mode):
         self.channels = {}                     # 이름 -> 재생 채널
         self.scroll = 0.0
         self.hover = None
+        sound.fade_out_music(0.3)             # 소리를 하나씩 들을 수 있게 메뉴 배경음은 끔
 
     def exit(self):
         sound.stop_all()
