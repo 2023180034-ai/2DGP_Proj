@@ -1,6 +1,6 @@
 """사운드 테스트 룸 (메인 화면에서 F2 키): 지금까지 넣은 효과음·음악을 하나씩 들어 보는 창
 
-- 줄마다: 이름 / 파일 이름·쓰는 곳 / 길이 / [재생] (재생 중이면 [정지])
+- 줄마다: 이름 / 파일 이름·쓰는 곳 / 길이·영향받는 볼륨(설정 창) / [재생] (재생 중이면 [정지])
 - 목록은 sound.SOUND_INFO + sounds/ 폴더의 파일 (설명이 없는 새 파일도 자동으로 나옴)
 - 소리 크기는 설정 창에서 적용한 볼륨 그대로 (게임에서 들리는 크기)
 - 목록이 길면 마우스 휠로 위아래 이동, 왼쪽 아래 '뒤로가기'(또는 ESC), 오른쪽 아래 '모두 정지'
@@ -19,7 +19,7 @@ SCREEN_W, SCREEN_H = game_framework.SCREEN_WIDTH, game_framework.SCREEN_HEIGHT
 TITLE_Y = 990
 VIEW = (200, 170, 1720, 910)
 LIST_LEFT, LIST_RIGHT = 240, 1680
-ROW_H, ROW_GAP = 100, 14
+ROW_H, ROW_GAP = 116, 14
 NAME_X = 280
 INFO_X = 640
 LENGTH_RIGHT = 1440
@@ -142,8 +142,11 @@ class SoundTestMode(game_framework.Mode):
         _box(row, GOLD if playing else (150, 150, 160), fill_alpha=160, thickness=2 + (1 if playing else 0))
         y = (row[1] + row[3]) / 2
         self.font_name.draw(NAME_X, y, label, GOLD if playing else WHITE)
-        self.font_info.draw(INFO_X, y + 17, sound.file_name(name), SOFT)
-        self.font_info.draw(INFO_X, y - 19, usage, GREY)
+        # 세 줄: 파일 이름 / 쓰는 곳 / 영향받는 설정 창 볼륨과 소리 자체의 기본 크기
+        self.font_info.draw(INFO_X, y + 32, sound.file_name(name), SOFT)
+        self.font_info.draw(INFO_X, y, usage, GREY)
+        tags = " × ".join(sound.volume_tags(name)) + f"   (기본 {sound.base_volume(name):g})"
+        self.font_info.draw(INFO_X, y - 32, tags, (210, 180, 110))
         seconds = sound.length(name)
         if seconds is not None:
             text = f"{seconds:.1f}초"

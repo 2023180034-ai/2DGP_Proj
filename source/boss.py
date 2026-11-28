@@ -5,6 +5,7 @@ import random
 import pico2d
 
 import direction as dirs
+import sound
 
 
 IDLE_FRAME_WIDTH = 64
@@ -59,6 +60,7 @@ SLAM_ERUPTION_DRAW_SCALE = 1.25
 SLAM_COOLDOWN = 9.0
 SLAM_MAX_RANGE = 256
 BOSS1_SLAM_DAMAGE = 90
+SLAM_SOUND = "shield_slam"  # 방패가 땅에 닿는 순간 (맞든 안 맞든)
 CHARGE_FRAME_WIDTH = 128
 CHARGE_FRAME_HEIGHT = 128
 CHARGE_FOOT_Y = 118
@@ -252,6 +254,7 @@ class Boss:
                 self.slam_impact_started = True
                 self.slam_eruption = True
                 self.slam_eruption_elapsed = 0
+                sound.play(SLAM_SOUND)
             if self.slam_elapsed + TIME_EPSILON >= (
                 SLAM_FRAME_COUNT / SLAM_ANIMATION_FPS
             ):

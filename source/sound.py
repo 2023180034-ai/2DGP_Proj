@@ -30,7 +30,8 @@ SFX_BASE_VOLUME = {
     "knife_swish": 0.5,
     "boss_hit": 0.55,         # 보스가 맞을 때 (Pixabay)
     "ui_click": 0.6,          # 버튼 누를 때 (Pixabay)
-    "player_death": 0.6,      # 플레이어 사망 (Pixabay 음악을 낮추고 중간에 줄여 끝냄)
+    "shield_slam": 0.2,       # 보스1 방패 내려찍기 (Pixabay)
+    "player_death": 0.3,      # 플레이어 사망 (Pixabay 음악을 낮추고 중간에 줄여 끝냄)
     "fireball_impact": 0.6,   # 보스3 파이어 볼 (Pixabay)
     "fire_breath": 0.45,      # 보스3 파이어 브레스 (fireball_impact를 길게 편집한 5.5초)
 }
@@ -40,6 +41,7 @@ SFX_BASE_VOLUME = {
 SOUND_INFO = {
     "knife_swish": ("칼 휘두르기", "플레이어 Z 공격 · X 연속베기 (휘두를 때마다)", "sfx"),
     "boss_hit": ("보스 피격", "보스1·2·3이 맞을 때", "sfx"),
+    "shield_slam": ("방패 내려찍기", "보스1 방패 내려찍기 (방패가 땅에 닿을 때)", "sfx"),
     "player_death": ("플레이어 사망", "죽어서 사망 화면이 뜰 때", "sfx"),
     "fireball_impact": ("파이어 볼", "보스3 파이어 볼 (날아와서 폭발)", "sfx"),
     "fire_breath": ("파이어 브레스", "보스3 파이어 브레스 (5.5초)", "sfx"),
@@ -216,6 +218,19 @@ def sound_list():
                 entries.append((path.stem, path.stem, "(설명 없음, sound.py의 SOUND_INFO에 적으면 나옴)", "sfx"))
                 known.add(path.stem)
     return entries
+
+
+VOLUME_TAGS = {"sfx": ("전체 볼륨", "일반 효과음"), "music": ("전체 볼륨", "음악")}
+
+
+def volume_tags(name):
+    """이 소리 크기에 영향을 주는 설정 창 볼륨 이름들."""
+    kind = SOUND_INFO.get(name, (None, None, "sfx"))[2]
+    return VOLUME_TAGS[kind]
+
+
+def base_volume(name):
+    return SFX_BASE_VOLUME.get(name, 1.0) if SOUND_INFO.get(name, (0, 0, "sfx"))[2] == "sfx" else 1.0
 
 
 def file_name(name):
