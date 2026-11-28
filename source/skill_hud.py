@@ -21,6 +21,10 @@ ICON_HALF = ICON_SIZE * ICON_SCALE // 2
 SKILL_ICON_POS = (HP_BAR_LEFT + ICON_HALF, HP_BAR_TOP + ICON_GAP + ICON_HALF)
 ICON_SPACING = 34                    # 아이콘 사이 빈칸 (키캡이 모서리 밖으로 튀어나와도 겹치지 않게)
 DASH_ICON_X = SKILL_ICON_POS[0] + ICON_HALF * 2 + ICON_SPACING   # 대쉬 아이콘 가운데 x
+BOMB_ICON_X = DASH_ICON_X + ICON_HALF * 2 + ICON_SPACING           # 폭탄 칸 가운데 x
+COUNT_GAP = 16                       # 폭탄 칸 위 '가진 수/최대' 글자까지
+COUNT_TEXT = (240, 232, 214)
+COUNT_FULL = (255, 214, 110)         # 꽉 찼을 때 글자 색
 
 KEY_SIZE = 34                        # 키캡 높이, 한 글자일 때 폭 (화면 px)
 KEY_PADDING = 8                      # 글자가 길면(Space) 양옆 여백만큼 키캡을 넓힘
@@ -70,11 +74,12 @@ class SkillHud:
         self.icon.draw()
         self._draw_key()
 
-    def _text_width(self):
+    def _text_width(self, text=None):
         if not self.font:
             return 0
         width, height = pico2d_core.c_int(), pico2d_core.c_int()
-        pico2d_core.TTF_SizeUTF8(self.font.font, self.key_label.encode("utf-8"), width, height)
+        label = self.key_label if text is None else text
+        pico2d_core.TTF_SizeUTF8(self.font.font, label.encode("utf-8"), width, height)
         return width.value
 
     def _draw_key(self):
@@ -91,3 +96,32 @@ class SkillHud:
         if self.font:
             text_x = (left + right) / 2 - text_w / 2      # 글자 폭을 재서 가운데 정렬
             self.font.draw(text_x, (bottom + top) / 2, self.key_label, KEY_TEXT)
+
+
+class BombHud(SkillHud):
+    """폭탄 칸: 폭탄 그림 + 위에 '가진 수/최대' + 키(D). 폭탄이 없으면 회백색, 없는데 누르면 흔들림."""
+
+    def __init__(self, key_label="D", x=BOMB_ICON_X):
+        super().__init__("bomb", cooldown=1.0, key_label=key_label, x=x)
+        self.count = 0
+        self.max_count = 1
+
+    def update(self, count, max_count):
+        self.count, self.max_count = count, max_count
+        self.icon.update(0.0)        # 흔들림 시간만 줄임 (쿨타임 없음)
+
+    def draw(self):
+        icon = self.icon
+        x = self.x
+        if icon.deny_t > 0:
+            x += 4 * (1 if int(icon.deny_t * 50) % 2 else -1)
+        size = ICON_HALF * 2
+        (icon.icon if self.count > 0 else icon.icon_cd).draw(x, SKILL_ICON_POS[1], size, size)
+        self._draw_key()
+        if self.font:
+            text = f"{self.count}/{self.max_count}"
+            color = COUNT_FULL if self.count >= self.max_count else COUNT_TEXT
+            tx = self.x - self._text_width(text) / 2
+            ty = SKILL_ICON_POS[1] + ICON_HALF + COUNT_GAP
+            self.font.draw(tx + 2, ty - 2, text, (10, 9, 12))      # 그림자
+            self.font.draw(tx, ty, text, color)

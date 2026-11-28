@@ -38,11 +38,15 @@ from pillar import PILLAR_POSITIONS, Pillar
 from player import (
     BASE_SCREEN_HEIGHT,
     DASH_COOLDOWN,
+    PLAYER_COLLISION_RADIUS,
     SKILL_COOLDOWN,
     SKILL_HIT_FRAMES,
     Player,
 )
-from skill_hud import DASH_ICON_X, SkillHud
+from bomb import DAMAGE as BOMB_DAMAGE, THROW_DISTANCE as BOMB_THROW_DISTANCE, ThrownBomb
+from heal_effect import HealEffect
+from item import KINDS as ITEM_KINDS, FieldItem
+from skill_hud import DASH_ICON_X, BombHud, SkillHud
 from status_window import StatusWindow
 from upgrade_window import UpgradeWindow
 from window_modes import ExitConfirmMode, StatusMode, UpgradeMode
@@ -120,6 +124,17 @@ DEATH_MUSIC_FADE_IN = 2.5
 DEATH_SCREEN_DELAY = 2.0  # 플레이어가 쓰러지는 모션(1.4초)을 보고 사망 화면이 뜨기까지
 PLAYER_DEATH_SOUND = "player_death"  # 플레이어가 죽을 때 (sounds/player_death.wav)
 
+# 필드 아이템 (회복 물약, 폭탄): 전투 중 무작위로 떨어짐, 효과는 아직 없음 (먹으면 사라지기만)
+ITEM_DROP_INTERVAL = (20.0, 40.0)    # 다음 아이템이 떨어지기까지 (초, 이 사이에서 무작위)
+ITEM_DROP_DISTANCE = (150, 450)      # 플레이어 발에서 떨어지는 자리까지 (기획 px, 이 사이에서 무작위)
+ITEM_SPOT_TRIES = 40                 # 벽·장애물이 아닌 자리를 찾을 때 시도 횟수
+HEAL_AMOUNT = 50                     # 회복 물약: 체력 회복량 (최대 체력을 넘지 않음)
+BOMB_KEY = pico2d.SDLK_d             # 폭탄 던지기
+BOMB_EXPLOSION_SOUND = "shield_slam"   # 폭탄이 터질 때 (묵직한 쾅)
+NO_BOMB_TEXT = "폭탄이 없습니다!"
+NO_BOMB_TIME = 1.2                   # 화면 가운데 안내가 보이는 시간 (마지막 0.4초 동안 흐려짐)
+NO_BOMB_FONT_SIZE = 44
+
 # 보스를 깨면 저장되는 이름 (맵 -> 보스 이름)
 BOSS_NAMES = {"boss1": "보스 1", "boss2": "보스 2", "boss3": "보스 3"}
 
@@ -146,6 +161,8 @@ class IngameMode(game_framework.Mode):
         self.game_over = GameOverUI()
         self.skill_hud = SkillHud("slash", cooldown=SKILL_COOLDOWN, key_label="X")
         self.dash_hud = SkillHud("dash", cooldown=DASH_COOLDOWN, key_label="Space", x=DASH_ICON_X)
+        self.bomb_hud = BombHud()
+        self.message_font = pico2d.load_font(r"C:\Windows\Fonts\malgunbd.ttf", NO_BOMB_FONT_SIZE)
         self.held_map_keys = set()  # 누르고 있는 동안 맵이 반복해서 열리지 않게 기억
         self.cleared_bosses = list(saved.get("cleared_bosses", []))   # 깬 보스 이름 (저장됨)
         if self.demo:
@@ -201,6 +218,11 @@ class IngameMode(game_framework.Mode):
         boss = None
         self.pillars = []
         self.hit_effects = []
+        self.items = []                 # 필드에 떨어진 아이템 (FieldItem)
+        self.bombs = []                 # 던진 폭탄 (날아가는 중·터지는 중, ThrownBomb)
+        self.heal_effects = []          # 물약 회복 이펙트 (HealEffect)
+        self.no_bomb_time = 0.0         # '폭탄이 없습니다!' 남은 시간
+        self.item_timer = random.uniform(*ITEM_DROP_INTERVAL)   # 다음 아이템까지 남은 시간
         HitEffect.zoom = canvas_height / BASE_SCREEN_HEIGHT * character_zoom
         self.boss2 = None
         self.boss3 = None
@@ -300,6 +322,7 @@ class IngameMode(game_framework.Mode):
         self.game_over.stop()
         self.skill_hud.reset()
         self.dash_hud.reset()
+        self.bomb_hud.reset()
 
     def handle_event(self, event):
         if event.type == pico2d.SDL_KEYUP:
@@ -316,6 +339,12 @@ class IngameMode(game_framework.Mode):
                 self.reset_map(MAP_KEYS[event.key])
         elif event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_m:
             game_framework.push_mode(MapSelectMode(self))
+        elif (
+            not self.player.is_dead
+            and event.type == pico2d.SDL_KEYDOWN
+            and event.key == BOMB_KEY
+        ):
+            self._throw_bomb()
         elif not self.player.is_dead:
             self.player.handle_event(event)
             if self.player.consume_skill_denied():
@@ -452,11 +481,155 @@ class IngameMode(game_framework.Mode):
                     self.game_over.start()
                     self.death_music_wait = DEATH_MUSIC_DELAY
 
+        self._update_items(player, active_boss, delta_time)
+        self._update_bombs(player, delta_time)
+        for effect in self.heal_effects:
+            effect.update(delta_time)
+        self.heal_effects = [effect for effect in self.heal_effects if not effect.done]
+        self.no_bomb_time = max(0.0, self.no_bomb_time - delta_time)
+        self.bomb_hud.update(player.bombs, player.bomb_max)
         self.player_hp_bar.update(delta_time)
         self.skill_hud.update(player.skill_cooldown)
         self.dash_hud.update(player.dash_cooldown)
         self.gold_ui.update()
         self.camera.follow(player.x, player.y, delta_time)
+
+    def _update_items(self, player, active_boss, delta_time):
+        """아이템 떨어뜨리기·흐려져 사라지기·먹기. 싸우는 동안(플레이어·보스 모두 살아 있을 때)만 새로 떨어짐."""
+        fighting = not player.is_dead and not (active_boss is not None and active_boss.is_dead)
+        if fighting:
+            self.item_timer -= delta_time
+            if self.item_timer <= 0:
+                self.item_timer = random.uniform(*ITEM_DROP_INTERVAL)
+                self._drop_item(player)
+        for item in self.items:
+            item.update(delta_time)
+        if not player.is_dead:
+            foot_x, foot_y = player.hitbox_center
+            for item in self.items:
+                if item.kind == "bomb" and player.bombs >= player.bomb_max:
+                    continue            # 폭탄이 꽉 차 있으면 줍지 않음 (그대로 둠)
+                if item.pickable and item.touches(foot_x, foot_y, player.collision_radius):
+                    item.gone = True
+                    self._on_item_picked(item.kind)
+        self.items = [item for item in self.items if not item.gone]
+
+    def _drop_item(self, player):
+        """원래 있던 아이템은 흐려지기 시작하고, 새 아이템(물약 또는 폭탄)이 플레이어 근처 빈 바닥에 떨어짐."""
+        for item in self.items:
+            item.start_fading()
+        x, y = self._random_item_spot(player)
+        scale = player.collision_radius / PLAYER_COLLISION_RADIUS
+        self.items.append(FieldItem(random.choice(ITEM_KINDS), x, y, scale))
+
+    def _random_item_spot(self, player):
+        """플레이어가 걸어갈 수 있는 빈 바닥 (맵 밖·벽·장애물·기둥·드래곤 몸이 아닌 곳). 바닥(발) 월드 좌표."""
+        scale = player.collision_radius / PLAYER_COLLISION_RADIUS
+        foot_x, foot_y = player.hitbox_center
+        for _ in range(ITEM_SPOT_TRIES):
+            angle = random.uniform(0, 2 * math.pi)
+            distance = random.uniform(*ITEM_DROP_DISTANCE) * scale
+            x, y = foot_x + math.cos(angle) * distance, foot_y + math.sin(angle) * distance
+            if self._open_floor(player, x, y):
+                return x, y
+        return foot_x, foot_y
+
+    def _open_floor(self, player, x, y):
+        """(x, y)가 플레이어가 설 수 있는 빈 바닥인지 (맵 밖·벽·돌무더기·기둥·드래곤 몸이 아님). 발 월드 좌표."""
+        boxes = list(self.obstacles) + [p.get_bb() for p in self.pillars if p.alive]
+        if self.boss3 is not None:
+            boxes.append(self.boss3.get_bb())
+        saved = player.x, player.y
+        offset = player.y - player.hitbox_center[1]
+        # 플레이어를 잠깐 그 자리에 놓고 맵 경계로 밀리지 않는지 봄
+        player.x, player.y = x, y + offset
+        player.clamp_to_world()
+        moved = abs(player.x - x) > 0.5 or abs(player.y - offset - y) > 0.5
+        player.x, player.y = saved
+        radius = player.collision_radius
+        blocked = any(left - radius < x < right + radius and bottom - radius < y < top + radius
+                      for left, bottom, right, top in boxes)
+        return not moved and not blocked
+
+    def _on_item_picked(self, kind):
+        """아이템을 먹었을 때. 폭탄은 하나 더 가짐, 물약은 체력 50 회복 + 초록 + 이펙트."""
+        player = self.player
+        if kind == "bomb":
+            player.bombs = min(player.bomb_max, player.bombs + 1)
+        elif kind == "heal":
+            player.hp = min(player.max_hp, player.hp + HEAL_AMOUNT)
+            scale = player.collision_radius / PLAYER_COLLISION_RADIUS
+            self.heal_effects.append(HealEffect(player, scale))
+
+    def _throw_bomb(self):
+        """D 키: 폭탄이 있으면 바라보는 쪽으로 던짐, 없으면 화면 가운데 안내. 연속 베기(경직)·대쉬 중엔 안 됨."""
+        player = self.player
+        if player.skill_attacking or player.rolling:
+            return
+        if player.bombs <= 0:
+            self.no_bomb_time = NO_BOMB_TIME
+            self.bomb_hud.deny()
+            return
+        player.bombs -= 1
+        scale = player.collision_radius / PLAYER_COLLISION_RADIUS
+        foot_x, foot_y = player.hitbox_center
+        dx, dy = dirs.VECTORS[player.direction]
+        target = foot_x, foot_y
+        # 앞으로 던지되, 벽·맵 밖이면 그 앞 빈 바닥에 떨어짐
+        for k in range(10, 0, -1):
+            distance = BOMB_THROW_DISTANCE * scale * k / 10
+            x, y = foot_x + dx * distance, foot_y + dy * distance
+            if self._open_floor(player, x, y):
+                target = x, y
+                break
+        self.bombs.append(ThrownBomb((foot_x, foot_y), target, scale))
+
+    def _update_bombs(self, player, delta_time):
+        """던진 폭탄: 땅에 닿는 순간 범위 안의 보스와 기둥에 300 피해 (한 번)."""
+        for bomb in self.bombs:
+            bomb.update(delta_time)
+            if bomb.exploded and not bomb.damage_done:
+                bomb.damage_done = True
+                sound.play(BOMB_EXPLOSION_SOUND)
+                self._explode_bomb(player, bomb)
+        self.bombs = [bomb for bomb in self.bombs if not bomb.gone]
+
+    def _explode_bomb(self, player, bomb):
+        x, y = bomb.target
+        radius = bomb.radius
+        body_offset = player.y - player.hitbox_center[1]
+        for boss in (self.boss, self.boss2, self.boss3):
+            if boss is None or boss.is_dead or boss.is_airborne:
+                continue
+            if hasattr(boss, "hurt_box"):                   # 보스3: 몸 사각형에서 가장 가까운 점
+                left, bottom, right, top = boss.hurt_box()
+                hit = math.hypot(min(max(x, left), right) - x, min(max(y, bottom), top) - y) <= radius
+            elif hasattr(boss, "foot_position"):            # 보스2: 발 위치
+                bx, by = boss.foot_position
+                hit = math.hypot(bx - x, by - y) <= radius + boss.collision_radius
+            else:                                           # 보스1: 몸 가운데 (플레이어 몸 가운데 높이로 비교)
+                hit = math.hypot(boss.x - x, boss.y - (y + body_offset)) <= radius + boss.collision_radius
+            if hit:
+                self._damage_boss(boss, BOMB_DAMAGE, big_effect=True)
+        for pillar in self.pillars:
+            if not pillar.alive:
+                continue
+            left, bottom, right, top = pillar.get_bb()
+            if math.hypot(min(max(x, left), right) - x, min(max(y, bottom), top) - y) <= radius:
+                pillar.hit(BOMB_DAMAGE)
+                self.hit_effects.append(HitEffect(min(max(x, left), right), min(max(y, bottom), top) + body_offset, kind="stone"))
+
+    def _draw_center_message(self, text, alpha):
+        """화면 가운데 안내 글자 (검은 테두리 + 흰 글자, alpha로 흐려짐)."""
+        font = self.message_font
+        width, height = pico2d.pico2d.c_int(), pico2d.pico2d.c_int()
+        pico2d.pico2d.TTF_SizeUTF8(font.font, text.encode("utf-8"), width, height)
+        x = pico2d.get_canvas_width() / 2 - width.value / 2
+        y = pico2d.get_canvas_height() / 2 + 120
+        shade = round(255 * alpha)
+        for ox, oy in ((-2, 0), (2, 0), (0, -2), (0, 2), (2, -2)):
+            font.draw(x + ox, y + oy, text, (0, 0, 0))
+        font.draw(x, y, text, (shade, round(shade * 0.92), round(shade * 0.84)))
 
     def _drive_demo_player(self, delta_time):
         """보이지 않는 플레이어: 가끔 드래곤 주변의 새 자리를 골라 방향키로 걸어간다."""
@@ -790,12 +963,14 @@ class IngameMode(game_framework.Mode):
             self.background.w * self.background_scale,
             self.background.h * self.background_scale,
         )
-        if self.boss is not None:
-            self.boss.draw(self.camera.x, self.camera.y)
         if self.boss2 is not None:
             self.boss2.draw_ground_effects(self.camera.x, self.camera.y)
         if self.boss3 is not None:
             self.boss3.draw_ground_effects(self.camera.x, self.camera.y)
+        for item in self.items:         # 바닥 아이템: 캐릭터보다 아래
+            item.draw(self.camera.x, self.camera.y)
+        if self.boss is not None:
+            self.boss.draw(self.camera.x, self.camera.y)
         if self.pillars or self.boss3 is not None:
             self._draw_with_pillars()
         else:
@@ -806,6 +981,10 @@ class IngameMode(game_framework.Mode):
             self.boss2.draw_air_effects(self.camera.x, self.camera.y)
         if self.boss3 is not None:
             self.boss3.draw_air_effects(self.camera.x, self.camera.y)
+        for bomb in self.bombs:         # 던진 폭탄·폭발: 캐릭터 위
+            bomb.draw(self.camera.x, self.camera.y)
+        for effect in self.heal_effects:
+            effect.draw(self.camera.x, self.camera.y)
         camera_x, camera_y = self.camera.x, self.camera.y
         HitEffect.to_screen = staticmethod(
             lambda x, y: (x - camera_x, y - camera_y)
@@ -817,6 +996,9 @@ class IngameMode(game_framework.Mode):
         self.player_hp_bar.draw()
         self.skill_hud.draw()
         self.dash_hud.draw()
+        self.bomb_hud.draw()
+        if self.no_bomb_time > 0:
+            self._draw_center_message(NO_BOMB_TEXT, min(1.0, self.no_bomb_time / 0.4))
         if self.boss_hp_bar is not None:
             self.boss_hp_bar.draw()
         self.game_over.draw()

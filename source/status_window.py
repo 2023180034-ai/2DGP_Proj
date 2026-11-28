@@ -24,6 +24,7 @@ STAT_RULES = [
     ('stamina', 50, 5, None, 0),
     ('move_speed', 5.0, 0.5, 20, 1),        # 기본 5 -> 최대 15
     ('gold_rate', 1.0, 0.1, None, 1),
+    ('bomb_max', 1, 1, 2, 0),               # 들 수 있는 폭탄 수: 1 -> 최대 3
 ]
 RULE = {r[0]: r for r in STAT_RULES}
 
@@ -42,12 +43,12 @@ def is_max(key, level):
 
 
 # ---------------- 창 그림 안 배치 (창 왼쪽 위 기준 px) ----------------
-WIN_W, WIN_H = 600, 664
+WIN_W, WIN_H = 600, 720            # 7번째 줄(폭탄 개수)을 끼워 넣어 56px 늘어남
 ROW0, ROW_H = 158, 56              # 능력치 첫 줄 가운데 y, 줄 간격
 LV_X = 312                         # 레벨 숫자 왼쪽 x
 VALUE_RIGHT = 440                  # 현재 값 오른쪽 끝 x
 MAX_X = 488                        # MAX 표시 왼쪽 x (강화 시 칸을 덮음)
-CUR_Y0, CUR_H = 522, 54            # 재화 첫 줄 가운데 y, 줄 간격
+CUR_Y0, CUR_H = 578, 54            # 재화 첫 줄 가운데 y, 줄 간격
 CUR_RIGHT = 570                    # 재화 숫자 오른쪽 끝 x
 
 GLYPHS = '0123456789.,x'

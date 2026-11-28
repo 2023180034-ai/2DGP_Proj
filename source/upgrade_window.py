@@ -20,14 +20,19 @@ WINDOW_POS = (game_framework.SCREEN_WIDTH // 2, game_framework.SCREEN_HEIGHT // 
 
 
 # ---------------- 강화 비용 (임시) ----------------
+BOMB_MAX_COSTS = (1000, 3000)      # 폭탄 개수 1->2, 2->3
+
+
 def upgrade_cost(key, level):
     """level -> level+1 로 올리는 데 드는 골드.
-    TODO: 개발 문서에 비용이 정해지면 수정. 지금은 모든 능력치가 100 x (현재 레벨 + 1)"""
+    TODO: 개발 문서에 비용이 정해지면 수정. 폭탄 개수는 1000, 3000, 나머지는 100 x (현재 레벨 + 1)"""
+    if key == 'bomb_max':
+        return BOMB_MAX_COSTS[min(level, len(BOMB_MAX_COSTS) - 1)]
     return 100 * (level + 1)
 
 
 # ---------------- 창 그림 안 배치 (창 왼쪽 위 기준 px) ----------------
-WIN_W, WIN_H = 760, 640
+WIN_W, WIN_H = 760, 698            # 7번째 줄(폭탄 개수)을 끼워 넣어 58px 늘어남
 ROW0, ROW_H = 168, 58              # 첫 줄 가운데 y, 줄 간격
 ROW_LEFT = 24                      # 선택 표시(712x52) 왼쪽 x
 LV_X = 284                         # 레벨 숫자 왼쪽 x
@@ -35,7 +40,7 @@ CUR_RIGHT = 430                    # 현재 값 오른쪽 끝 x
 NEXT_RIGHT = 566                   # 강화 후 값 오른쪽 끝 x
 MAX_X = 494                        # MAX 표시 왼쪽 x (강화 후 + 비용 칸을 덮음)
 COST_RIGHT = 728                   # 비용 오른쪽 끝 x
-GOLD_Y = 556                       # 보유 골드 줄 가운데 y
+GOLD_Y = 614                       # 보유 골드 줄 가운데 y
 
 GLYPHS = '0123456789.,'
 GW, GH = 22, 32
@@ -59,7 +64,7 @@ class UpgradeWindow:
         self.x = x if x is not None else WINDOW_POS[0]
         self.y = y if y is not None else WINDOW_POS[1]
         self.visible = False
-        self.sel = 0                   # 선택한 줄 (0 ~ 5)
+        self.sel = 0                   # 선택한 줄 (0 ~ 6)
         self.flash_t = 0.0
         self.fail_t = 0.0
 

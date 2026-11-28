@@ -59,6 +59,7 @@ STAT_LABELS = {
     "stamina": "스태미나",
     "move_speed": "이동 속도",
     "gold_rate": "골드 획득",
+    "bomb_max": "폭탄 개수",
 }
 SKILL_NAMES = {
     "combo_slash": "연속 베기",

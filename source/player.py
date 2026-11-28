@@ -133,6 +133,7 @@ class Player:
         self.x = self.world_width / 2 if spawn_x is None else spawn_x
         self.y = self.world_height / 2 if spawn_y is None else spawn_y
         self.direction = direction
+        self.bombs = 0  # 가진 폭탄 수 (전투마다 0개로 시작, 필드에서 주움)
         self.apply_stats({})
         self.attack_id = 0  # 기본 공격을 휘두를 때마다 1씩 증가
         self.pressed_keys = []
@@ -216,6 +217,8 @@ class Player:
             value('move_speed') / stat_value('move_speed', 0)
         )
         self.gold_rate = value('gold_rate')
+        self.bomb_max = int(value('bomb_max'))  # 들 수 있는 폭탄 수
+        self.bombs = min(self.bombs, self.bomb_max)
 
     @property
     def skill_damage_per_hit(self):
