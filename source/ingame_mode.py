@@ -37,11 +37,12 @@ from map_select_mode import MapSelectMode
 from pillar import PILLAR_POSITIONS, Pillar
 from player import (
     BASE_SCREEN_HEIGHT,
+    DASH_COOLDOWN,
     SKILL_COOLDOWN,
     SKILL_HIT_FRAMES,
     Player,
 )
-from skill_hud import SkillHud
+from skill_hud import DASH_ICON_X, SkillHud
 from status_window import StatusWindow
 from upgrade_window import UpgradeWindow
 from window_modes import ExitConfirmMode, StatusMode, UpgradeMode
@@ -144,6 +145,7 @@ class IngameMode(game_framework.Mode):
         self.upgrade_window = UpgradeWindow()
         self.game_over = GameOverUI()
         self.skill_hud = SkillHud("slash", cooldown=SKILL_COOLDOWN, key_label="X")
+        self.dash_hud = SkillHud("dash", cooldown=DASH_COOLDOWN, key_label="Space", x=DASH_ICON_X)
         self.held_map_keys = set()  # 누르고 있는 동안 맵이 반복해서 열리지 않게 기억
         self.cleared_bosses = list(saved.get("cleared_bosses", []))   # 깬 보스 이름 (저장됨)
         if self.demo:
@@ -297,6 +299,7 @@ class IngameMode(game_framework.Mode):
         self.death_screen_wait = None
         self.game_over.stop()
         self.skill_hud.reset()
+        self.dash_hud.reset()
 
     def handle_event(self, event):
         if event.type == pico2d.SDL_KEYUP:
@@ -317,6 +320,8 @@ class IngameMode(game_framework.Mode):
             self.player.handle_event(event)
             if self.player.consume_skill_denied():
                 self.skill_hud.deny()
+            if self.player.consume_dash_denied():
+                self.dash_hud.deny()
 
     def _handle_game_over_event(self, event):
         """사망 화면 버튼. 사망 중에는 플레이어 조작과 맵 선택(M)을 막는다."""
@@ -449,6 +454,7 @@ class IngameMode(game_framework.Mode):
 
         self.player_hp_bar.update(delta_time)
         self.skill_hud.update(player.skill_cooldown)
+        self.dash_hud.update(player.dash_cooldown)
         self.gold_ui.update()
         self.camera.follow(player.x, player.y, delta_time)
 
@@ -810,6 +816,7 @@ class IngameMode(game_framework.Mode):
             return                     # 메인 화면 배경: UI 없음
         self.player_hp_bar.draw()
         self.skill_hud.draw()
+        self.dash_hud.draw()
         if self.boss_hp_bar is not None:
             self.boss_hp_bar.draw()
         self.game_over.draw()

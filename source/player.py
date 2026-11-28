@@ -21,10 +21,11 @@ WALK_ANIMATION_FPS = 10
 RUN_FRAME_COUNT = 8
 RUN_ANIMATION_FPS = 20
 # 대쉬 (스페이스): 순간이동처럼 0.1초 만에 거의 다 가고, 잠깐 멈춰 서며 지나온 자리에 잔상이 남음
-DASH_DISTANCE = 300  # 가는 거리 (예전 구르기와 같음: 0.5초 x 이동 속도 2배)
+DASH_DISTANCE = 200  # 가는 거리 (예전 구르기 300의 2/3)
 DASH_BURST_TIME = 0.1  # 이 시간 안에 거의 다 감 (처음이 가장 빠름)
 DASH_DURATION = 0.35  # 대쉬 동작 전체 (이 동안 다른 행동 못 함)
 DASH_INVULNERABLE_TIME = 0.5  # 무적 시간 (예전 구르기와 같아서 보스 공격 피하기는 그대로)
+DASH_COOLDOWN = 5.0  # 대쉬 쿨타임 (초, 시작할 때부터 셈)
 DASH_BURST_FRAMES = (3, 4)  # 대쉬 그림에서 쓰는 프레임: 튀어 나갈 때(질주)
 DASH_STOP_FRAMES = (7, 8, 9)  # 멈춰 설 때(제동 -> 대기)
 DASH_GHOST_COUNT = 4  # 출발점부터 지나온 길에 남는 잔상 수
@@ -148,6 +149,8 @@ class Player:
         self.roll_dy = 0
         self.dash_start = (0.0, 0.0)  # 대쉬를 시작한 자리 (잔상)
         self.dash_age = DASH_INVULNERABLE_TIME  # 대쉬를 시작하고 지난 시간 (무적 판정)
+        self.dash_cooldown = 0.0  # 남은 대쉬 쿨타임 (초)
+        self.dash_denied = False  # 쿨타임 중에 대쉬 키를 눌렀는지 (UI 흔들기용)
         self.attacking = False
         self.attack_elapsed = 0
         self.attack_hit_applied = False
@@ -351,6 +354,9 @@ class Player:
     def _start_roll(self):
         if self.rolling or self.attacking or self.skill_attacking:
             return
+        if self.dash_cooldown > 0:
+            self.dash_denied = True
+            return
 
         dx = 0
         dy = 0
@@ -371,6 +377,7 @@ class Player:
         self.roll_elapsed = 0
         self.dash_age = 0.0
         self.dash_start = (self.x, self.y)
+        self.dash_cooldown = DASH_COOLDOWN
 
     def _start_attack(self):
         if self.rolling or self.attacking or self.skill_attacking:
@@ -410,6 +417,11 @@ class Player:
         self.skill_sound_count = 0
         self.skill_cooldown = SKILL_COOLDOWN
 
+    def consume_dash_denied(self):
+        denied = self.dash_denied
+        self.dash_denied = False
+        return denied
+
     def consume_skill_denied(self):
         denied = self.skill_denied
         self.skill_denied = False
@@ -424,6 +436,7 @@ class Player:
             return
         self.hurt_elapsed = min(self.hurt_elapsed + delta_time, HURT_DURATION)
         self.skill_cooldown = max(0.0, self.skill_cooldown - delta_time)
+        self.dash_cooldown = max(0.0, self.dash_cooldown - delta_time)
         screen_scale = (
             pico2d.get_canvas_height() / BASE_SCREEN_HEIGHT * self.world_scale
         )

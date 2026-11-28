@@ -1,4 +1,6 @@
-"""왼쪽 아래(플레이어 체력 바 바로 위) 스킬 표시: 스킬 아이콘 + 쿨타임 + 사용 키(X)
+"""왼쪽 아래(플레이어 체력 바 바로 위) 스킬 표시: 스킬 아이콘 + 쿨타임 + 사용 키(X, Space)
+
+- 스킬(X) 아이콘 오른쪽에 대쉬(Space) 아이콘 (SkillHud를 x 위치만 바꿔 하나 더 만듦)
 
 - 아이콘·쿨타임 그림은 팀원 코드 skill_icon.py(SkillIcon)를 그대로 사용
 - 쿨타임 값은 Player가 가지고 있고, 여기서는 그 값을 읽어 표시만 한다 (체력 바와 같은 방식)
@@ -7,6 +9,7 @@
 import os
 
 import pico2d
+import pico2d.pico2d as pico2d_core
 
 from skill_icon import N as ICON_SIZE, SCALE as ICON_SCALE, SkillIcon
 
@@ -16,8 +19,11 @@ HP_BAR_TOP = 38 + 12 * 3 // 2
 ICON_GAP = 14
 ICON_HALF = ICON_SIZE * ICON_SCALE // 2
 SKILL_ICON_POS = (HP_BAR_LEFT + ICON_HALF, HP_BAR_TOP + ICON_GAP + ICON_HALF)
+ICON_SPACING = 34                    # 아이콘 사이 빈칸 (키캡이 모서리 밖으로 튀어나와도 겹치지 않게)
+DASH_ICON_X = SKILL_ICON_POS[0] + ICON_HALF * 2 + ICON_SPACING   # 대쉬 아이콘 가운데 x
 
-KEY_SIZE = 34                        # 키캡 한 변 (화면 px)
+KEY_SIZE = 34                        # 키캡 높이, 한 글자일 때 폭 (화면 px)
+KEY_PADDING = 8                      # 글자가 길면(Space) 양옆 여백만큼 키캡을 넓힘
 KEY_OVERHANG = 6                     # 아이콘 모서리 밖으로 튀어나오는 정도
 KEY_FONT_SIZE = 22
 KEY_FONT_PATHS = (
@@ -37,11 +43,12 @@ def _load_key_font():
 
 
 class SkillHud:
-    def __init__(self, skill_name="slash", cooldown=8.0, key_label="X"):
+    def __init__(self, skill_name="slash", cooldown=8.0, key_label="X", x=SKILL_ICON_POS[0]):
+        self.x = x
         self.icon = SkillIcon(
             skill_name,
             cooldown=cooldown,
-            x=SKILL_ICON_POS[0],
+            x=x,
             y=SKILL_ICON_POS[1],
         )
         self.key_label = key_label
@@ -63,10 +70,18 @@ class SkillHud:
         self.icon.draw()
         self._draw_key()
 
+    def _text_width(self):
+        if not self.font:
+            return 0
+        width, height = pico2d_core.c_int(), pico2d_core.c_int()
+        pico2d_core.TTF_SizeUTF8(self.font.font, self.key_label.encode("utf-8"), width, height)
+        return width.value
+
     def _draw_key(self):
-        right = SKILL_ICON_POS[0] + ICON_HALF + KEY_OVERHANG
+        text_w = self._text_width()
+        right = self.x + ICON_HALF + KEY_OVERHANG
         bottom = SKILL_ICON_POS[1] - ICON_HALF - KEY_OVERHANG
-        left = right - KEY_SIZE
+        left = right - max(KEY_SIZE, text_w + KEY_PADDING * 2)
         top = bottom + KEY_SIZE
         pico2d.draw_rectangle(left, bottom, right, top, *KEY_FILL, 255, True)
         pico2d.draw_rectangle(left, bottom, right, top, *KEY_BORDER, 255, False)
@@ -74,6 +89,5 @@ class SkillHud:
             left + 1, bottom + 1, right - 1, top - 1, *KEY_BORDER, 255, False
         )
         if self.font:
-            # 글자 폭을 대략 맞춰 가운데 정렬 (영문 대문자 한 글자 기준)
-            text_x = (left + right) / 2 - KEY_FONT_SIZE * 0.32 * len(self.key_label)
+            text_x = (left + right) / 2 - text_w / 2      # 글자 폭을 재서 가운데 정렬
             self.font.draw(text_x, (bottom + top) / 2, self.key_label, KEY_TEXT)
