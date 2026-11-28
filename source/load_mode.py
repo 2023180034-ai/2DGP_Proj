@@ -1,10 +1,12 @@
-"""불러오기 창 (메인 화면 '모험 이어하기'): 아직 틀만 있음, 저장·불러오기·삭제 기능은 없음
+"""불러오기 창 (메인 화면 '모험 이어하기')
 
 배치
 - 왼쪽 큰 칸: 고른 저장의 캐릭터 정보 (아무것도 안 골랐으면 테두리만)
     클리어 보스 / 캐릭터 레벨(강화 횟수) / 캐릭터 스탯 / 보유 스킬
 - 오른쪽 위에서부터 저장1·저장2·저장3 칸: '저장N' + 저장 시간 (비었으면 '비어 있음')
 - 오른쪽 아래 '시작'·'삭제': 처음엔 어둡게(누를 수 없음), 저장이 있는 칸을 고르면 밝아지고 누를 수 있음
+    시작(또는 Enter): 그 저장으로 이어서 게임 시작 (골드·강화·깬 보스·마지막 맵)
+    삭제(또는 Delete): "저장N을 삭제하시겠습니까?" 확인 창 (기본 아니오) -> 예면 지움
 - 왼쪽 아래 "뒤로가기" (또는 ESC): 메인 화면으로
 
 저장 칸은 load_slots() -> save_data.read_slots() (칸 하나 = 아래 형식의 dict, 비었으면 None)
@@ -24,6 +26,7 @@ import pico2d.pico2d as pico2d_core
 
 import game_framework
 import save_data
+from confirm_dialog import ConfirmDialog
 from status_window import RULE, stat_value
 
 SCREEN_W, SCREEN_H = game_framework.SCREEN_WIDTH, game_framework.SCREEN_HEIGHT
@@ -88,6 +91,11 @@ def _box(box, color, fill_alpha=0, thickness=BORDER):
         pico2d.draw_rectangle(left + i, bottom + i, right - i, top - i, *color, 255, False)
 
 
+def _object_particle(number):
+    """숫자를 읽었을 때 받침이 있으면 '을', 없으면 '를' (1 일을, 2 이를, 3 삼을 ...)."""
+    return "를" if number % 10 in (2, 4, 5, 9) and number % 100 not in (10,) else "을"
+
+
 def _inside(box, x, y):
     left, bottom, right, top = box
     return left <= x <= right and bottom <= y <= top
@@ -121,6 +129,7 @@ class LoadMode(game_framework.Mode):
         self.font_button = pico2d.load_font(BOLD_FONT, 38)
         self.slots = load_slots()
         self.selected = None     # 고른 저장 칸 번호
+        self.confirm = None      # 삭제 확인 창
         self.hover = None        # 마우스가 올라간 것 ("slot", n) / "start" / "delete"
 
     # ---------- 위치 ----------
@@ -148,9 +157,23 @@ class LoadMode(game_framework.Mode):
 
     # ---------- 입력 ----------
     def handle_event(self, event):
+        if self.confirm is not None:
+            result = self.confirm.handle_event(event)
+            if result == "yes":
+                save_data.delete_slot(self.selected)
+                self.slots = load_slots()
+                self.confirm = None
+                self.selected = None
+            elif result is not None:
+                self.confirm = None
+            return
         if event.type == pico2d.SDL_KEYDOWN:
             if event.key == pico2d.SDLK_ESCAPE:
                 game_framework.pop_mode()
+            elif event.key in (pico2d.SDLK_RETURN, pico2d.SDLK_SPACE, pico2d.SDLK_z):
+                self.start()
+            elif event.key == pico2d.SDLK_DELETE:
+                self.ask_delete()
             elif event.key in (pico2d.SDLK_UP, pico2d.SDLK_DOWN):
                 step = -1 if event.key == pico2d.SDLK_UP else 1
                 if self.selected is None:
@@ -165,7 +188,28 @@ class LoadMode(game_framework.Mode):
                     game_framework.pop_mode()
                 elif isinstance(thing, tuple):
                     self.selected = thing[1]
-            # 시작·삭제는 아직 기능 없음 (틀만)
+                elif thing == "start":
+                    self.start()
+                elif thing == "delete":
+                    self.ask_delete()
+
+    def start(self):
+        """고른 저장으로 이어서 게임 시작."""
+        if not self.buttons_enabled:
+            return
+        from ingame_mode import IngameMode  # 서로 불러오는 고리를 피하려고 여기서
+        slot, data = self.selected, self.slots[self.selected]
+        game_framework.pop_mode()                                       # 메인 화면으로 돌아간 뒤
+        game_framework.change_mode(IngameMode(save_slot=slot, load=data))  # 메인 화면을 게임으로
+
+    def ask_delete(self):
+        if not self.buttons_enabled:
+            return
+        self.confirm = ConfirmDialog(
+            [f"저장{self.selected + 1}{_object_particle(self.selected + 1)} 삭제하시겠습니까?",
+             "삭제한 저장은 되돌릴 수 없습니다."],
+            default="no", escape_result="no",
+        )
 
     # ---------- 그리기 ----------
     def draw(self):
@@ -181,6 +225,8 @@ class LoadMode(game_framework.Mode):
         self._draw_button(START_BOX, "시작", "start")
         self._draw_button(DELETE_BOX, "삭제", "delete")
         self._draw_back_button()
+        if self.confirm is not None:
+            self.confirm.draw()
 
     def _draw_back_button(self):
         color = GOLD if self.hover == "back" else WHITE

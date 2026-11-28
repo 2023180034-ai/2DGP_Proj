@@ -113,27 +113,37 @@ BOSS_NAMES = {"boss1": "보스 1", "boss2": "보스 2", "boss3": "보스 3"}
 
 
 class IngameMode(game_framework.Mode):
-    def __init__(self, demo=False, save_slot=None):
+    def __init__(self, demo=False, save_slot=None, load=None):
         """demo=True: 메인 화면 배경. 플레이어·UI를 그리지 않고, 죽지 않으며, 입력을 받지 않는다.
         save_slot: 이 게임을 저장하는 칸 번호 (0~2). None이면 저장하지 않음 (데모 등).
-        저장하는 때: 시작할 때(이전 저장을 덮어씀), ESC로 메인 화면에 갈 때, 도전이 끝날 때(사망·보스 처치), 능력치 강화 때"""
+        load: 이어서 할 저장 내용 (save_data 형식 dict). None이면 새 게임.
+        저장하는 때: 새 게임을 시작할 때(이전 저장을 덮어씀), ESC로 메인 화면에 갈 때,
+        도전이 끝날 때(사망·보스 처치), 능력치 강화 때"""
         self.demo = demo
         self.save_slot = save_slot
+        self.load = load
 
     def enter(self):
-        # 골드는 맵을 바꿔도 유지된다 (게임을 끄면 사라짐, 저장은 아직 없음)
-        self.gold_ui = GoldDisplay(gold=0)
-        # 능력치 강화 레벨과 특수 재화도 골드처럼 맵을 바꿔도 유지 (게임을 끄면 초기화)
-        self.levels = {}
-        self.special = 0
+        # 골드·능력치 강화 레벨·특수 재화·깬 보스는 맵을 바꿔도 유지되고 저장 칸에 저장된다
+        saved = self.load or {}
+        self.gold_ui = GoldDisplay(gold=int(saved.get("gold", 0)))
+        self.levels = {key: int(level) for key, level in saved.get("levels", {}).items()}
+        self.special = int(saved.get("special", 0))
         self.status_window = StatusWindow()
         self.upgrade_window = UpgradeWindow()
         self.game_over = GameOverUI()
         self.skill_hud = SkillHud("slash", cooldown=SKILL_COOLDOWN, key_label="X")
         self.held_map_keys = set()  # 누르고 있는 동안 맵이 반복해서 열리지 않게 기억
-        self.cleared_bosses = []    # 깬 보스 이름 (저장됨)
-        self.reset_map(DEMO_MAP if self.demo else START_MAP)
-        self.save_game()            # 새 게임: 고른 칸을 처음 상태로 덮어씀
+        self.cleared_bosses = list(saved.get("cleared_bosses", []))   # 깬 보스 이름 (저장됨)
+        if self.demo:
+            first_map = DEMO_MAP
+        elif saved.get("map") in MAP_IMAGE_PATHS:
+            first_map = saved["map"]          # 이어하기: 마지막에 있던 맵부터
+        else:
+            first_map = START_MAP
+        self.reset_map(first_map)
+        if self.load is None:
+            self.save_game()        # 새 게임: 고른 칸을 처음 상태로 덮어씀
         if self.demo:
             self.demo_timer = 0.0
             self.demo_target = None
