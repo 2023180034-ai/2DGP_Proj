@@ -1,6 +1,8 @@
 """소리 한곳에서 관리하기 (나중에 소리 설정 창에서 이 함수들만 부르면 됨)
 
 - 효과음: sound.play("knife_swish") 처럼 이름으로 재생. 파일은 sounds/ 폴더, 처음 쓸 때 한 번만 읽음
+  play()는 재생 채널 번호를 돌려줌 -> 긴 소리는 sound.stop(채널)로 중간에 끊을 수 있음
+- stop_all() / pause_all() / resume_all(): 효과음 전체 (맵을 바꾸거나 게임이 멈출 때)
 - 배경음: sound.play_music("파일이름") / sound.stop_music()
 - 볼륨은 0.0 ~ 1.0
   실제 크기 = 소리마다 기본 볼륨 x 종류(효과음·배경음) 볼륨 x 전체 볼륨, 음소거면 0
@@ -13,9 +15,11 @@
     set_muted(True/False) / is_muted() / toggle_muted()
     get_settings() / apply_settings(dict)   # 저장·불러오기용
 """
+import ctypes
 from pathlib import Path
 
 import pico2d
+import pico2d.pico2d as pico2d_core
 
 SOUND_DIRECTORY = Path(__file__).resolve().parent.parent / "sounds"
 EXTENSIONS = (".wav", ".mp3", ".ogg")
@@ -24,6 +28,8 @@ MAX_VOLUME = 128                 # pico2d(SDL_mixer) 볼륨 최댓값
 # 효과음마다 기본 볼륨 (0.0 ~ 1.0). 여기 없는 소리는 1.0
 SFX_BASE_VOLUME = {
     "knife_swish": 0.5,
+    "fireball_impact": 0.6,   # 보스3 파이어 볼 (Pixabay)
+    "fire_breath": 0.45,      # 보스3 파이어 브레스 (fireball_impact를 길게 편집한 5.5초)
 }
 
 _settings = {"master": 1.0, "sfx": 1.0, "music": 1.0, "muted": False}
@@ -66,10 +72,38 @@ def load(name):
 
 
 def play(name):
-    """효과음을 한 번 재생 (겹쳐 울려도 됨)."""
+    """효과음을 한 번 재생 (겹쳐 울려도 됨). 재생한 채널 번호, 못 틀었으면 None."""
     wav = load(name)
-    if wav is not None and not _settings["muted"]:
-        wav.play()
+    if wav is None or _settings["muted"]:
+        return None
+    channel = pico2d_core.Mix_PlayChannel(-1, wav.wav, 0)
+    return channel if channel >= 0 else None
+
+
+def stop(channel, fade=0.15, name=None):
+    """play()가 돌려준 채널을 fade초 동안 줄이며 끊는다.
+    name을 주면 그 채널이 아직 그 소리를 틀고 있을 때만 끊음 (다른 소리가 채널을 이어 받았을 수 있어서)."""
+    if channel is None:
+        return
+    if name is not None:
+        wav = _sfx.get(name)
+        get_chunk = getattr(pico2d_core, "Mix_GetChunk", None)
+        if wav is None or (get_chunk is not None and ctypes.cast(get_chunk(channel), ctypes.c_void_p).value
+                           != ctypes.cast(wav.wav, ctypes.c_void_p).value):
+            return
+    pico2d_core.Mix_FadeOutChannel(channel, int(fade * 1000))
+
+
+def stop_all():
+    pico2d_core.Mix_HaltChannel(-1)
+
+
+def pause_all():
+    pico2d_core.Mix_Pause(-1)
+
+
+def resume_all():
+    pico2d_core.Mix_Resume(-1)
 
 
 _preview = {}                    # 미리 듣기용 따로 읽은 소리 (설정 창)

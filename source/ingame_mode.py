@@ -28,6 +28,7 @@ from collision import push_circle_out_of_box, push_circle_out_of_circle
 import direction as dirs
 import game_framework
 import save_data
+import sound
 from game_over import GameOverUI
 from gold_display import GoldDisplay
 from hit_effect import HitEffect
@@ -137,10 +138,13 @@ class IngameMode(game_framework.Mode):
             self.demo_timer = 0.0
             self.demo_target = None
             # 바로 볼거리가 나오게 첫 기술을 앞당김
+            self.boss3.silent = True   # 메인 화면 배경은 소리 없이
             self.boss3.fireball_cooldown = 0.8
             self.boss3.slam_cooldown = 4.0
 
     def reset_map(self, map_id):
+        if not self.demo:
+            sound.stop_all()            # 이전 맵에서 나던 소리(브레스 등)를 끊음
         background = pico2d.load_image(str(MAP_IMAGE_PATHS[map_id]))
         canvas_width = pico2d.get_canvas_width()
         canvas_height = pico2d.get_canvas_height()
@@ -299,6 +303,8 @@ class IngameMode(game_framework.Mode):
         """저장하고 메인 화면으로 (사망 화면 '메인으로', ESC 확인 창 '예')."""
         from title_mode import TitleMode  # 서로 불러오는 고리를 피하려고 여기서
         self.save_game()
+        sound.stop_all()
+        sound.resume_all()
         while len(game_framework._mode_stack) > 1:   # 위에 떠 있는 창들을 닫고
             game_framework.pop_mode()
         game_framework.change_mode(TitleMode())      # 게임을 메인 화면으로 바꿈
@@ -310,6 +316,10 @@ class IngameMode(game_framework.Mode):
     def pause(self):
         self.player.clear_input()
         self.held_map_keys.clear()
+        sound.pause_all()               # 창이 떠서 게임이 멈추면 소리도 멈춤
+
+    def resume(self):
+        sound.resume_all()
 
     def update(self, delta_time):
         if self.game_over.active:

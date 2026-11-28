@@ -21,6 +21,8 @@ from pathlib import Path
 
 import pico2d
 
+import sound
+
 import direction as dirs
 
 FRAME_WIDTH, FRAME_HEIGHT = 256, 200
@@ -68,6 +70,8 @@ FIRE_FLOOR_DURATION = 4.0        # 불 장판 지속 (기획서)
 FIRE_FLOOR_TICK = 0.5
 FIRE_FLOOR_TICK_DAMAGE = 15      # 0.5초마다 15 = 초당 30 (README 값)
 FIREBALL_TIME_EPSILON = 1e-9
+FIREBALL_SOUND = "fireball_impact"
+FIREBALL_SOUND_PEAK = 0.37       # 소리 파일에서 '쾅'이 가장 큰 때 (초) -> 이만큼 먼저 틀어 폭발에 맞춤
 MAX_CRATERS = 12                 # 남는 구덩이 개수 (넘으면 오래된 것부터 지움)
 EFFECT_SCALE = 3                 # 이펙트 도트 원본 -> 기획 px
 
@@ -94,6 +98,7 @@ RAIN_ZONE_RADIUS = 66.5
 # 판정은 플레이어 몸 가운데(그림 중심)가 원뿔 안에 있는지로 본다 (불길이 머리 높이에서 나가므로).
 BREATH_WARNING_TIME = 1.0        # dragon_breath 0~2 프레임, breath_warning 8프레임 한 번
 BREATH_FIRE_TIME = 5.0           # 3~8 프레임 반복
+BREATH_SOUND = "fire_breath"     # 불을 뿜기 시작할 때부터 5.5초 (뿜기 5초 + 입 다물기 0.5초)
 BREATH_END_TIME = 0.5            # 9~11 프레임
 BREATH_LOOP_FPS = 12
 BREATH_COOLDOWN = 15.0           # 기획서
@@ -228,6 +233,7 @@ class Fireball:
         self.next_tick = None
         self.ticks_due = 0
         self.crater_made = False
+        self.sound_played = False
 
     @property
     def radius_x(self):
@@ -381,6 +387,8 @@ class Boss3:
         self.skill_gap = 0.0
         self.last_skill = None
         self.retreat_time = 0.0          # 브레스 쓰려고 물러난 시간
+        self.silent = False              # True면 소리를 내지 않음 (메인 화면 배경 장면)
+        self.breath_channel = None       # 브레스 소리 채널 (중간에 끊을 때)
         self.jump_sprite = pico2d.load_image(
             str(SPRITE_DIRECTORY / "phase1" / "dragon_jump.png")
         )
@@ -468,6 +476,7 @@ class Boss3:
         if self.is_dead:
             self.casting = None
             self.height = 0.0
+            self.stop_breath_sound()
             self.sky_hidden = False
             self.fireballs.clear()     # 날아가던 불덩이·불 장판은 사라지고 구덩이는 남음
         return dealt
@@ -560,6 +569,10 @@ class Boss3:
         self.fireball_cooldown = max(0.0, self.fireball_cooldown - delta_time)
         for fireball in self.fireballs:
             fireball.update(delta_time)
+            # 날아오는 '쉬익' 끝의 '쾅'이 폭발 순간에 맞게 미리 틀어 둠
+            if not fireball.sound_played and fireball.elapsed >= FIREBALL_FLIGHT_TIME - FIREBALL_SOUND_PEAK:
+                fireball.sound_played = True
+                self.play_sound(FIREBALL_SOUND)
             if fireball.exploded_at is not None and not fireball.crater_made:
                 fireball.crater_made = True
                 self._add_crater(fireball.x, fireball.y, fireball.radius_x)
@@ -1178,8 +1191,18 @@ class Boss3:
         offset = max(-BREATH_FRONT_HALF, min(BREATH_FRONT_HALF, offset))
         return self.breath_facing + offset
 
+    def play_sound(self, name):
+        return None if self.silent else sound.play(name)
+
+    def stop_breath_sound(self):
+        sound.stop(self.breath_channel, name=BREATH_SOUND)
+        self.breath_channel = None
+
     def _update_breath_cast(self, player, delta_time):
+        before = self.cast_elapsed
         self.cast_elapsed += delta_time
+        if before < BREATH_WARNING_TIME <= self.cast_elapsed:
+            self.breath_channel = self.play_sound(BREATH_SOUND)   # 불을 뿜기 시작
         fire_end = BREATH_WARNING_TIME + BREATH_FIRE_TIME
         if self.cast_elapsed < fire_end:
             # 예고·공격 동안 플레이어를 따라 돈다 (초당 BREATH_TURN_SPEED까지)
