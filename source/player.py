@@ -437,6 +437,8 @@ class Player:
             self.y += self.roll_dy * step
             if self.roll_elapsed >= DASH_DURATION - 1e-9:
                 self.rolling = False
+        elif self.skill_attacking:
+            self.moving = False  # X 연속베기 동안은 경직: 움직이지도, 방향을 바꾸지도 못함
         else:
             dx = 0
             dy = 0
