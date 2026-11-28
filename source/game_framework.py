@@ -72,7 +72,8 @@ def quit():
     _running = False
 
 
-def run(start_mode):
+def run(start_mode, setup=None):
+    """setup: 창을 만든 뒤 첫 화면 전에 한 번 부르는 함수 (저장된 설정 적용 등)"""
     global _running, frame_time
 
     if _running:
@@ -88,6 +89,8 @@ def run(start_mode):
             error = pico2d_core.SDL_GetError().decode("utf-8", errors="replace")
             raise RuntimeError(f"Could not set the game canvas size: {error}")
         pico2d_core.SDL_MaximizeWindow(pico2d_core.window)
+        if setup is not None:
+            setup()
 
         start_mode.enter()
         _mode_stack.append(start_mode)

@@ -4,7 +4,7 @@
     result = dialog.handle_event(event)   # "yes" / "no" / None
     dialog.draw()                         # 뒤 화면을 어둡게 덮고 가운데에 창
 
-- 왼쪽/오른쪽 방향키 + Enter(Space·Z), 또는 마우스. ESC = 아니오
+- 왼쪽/오른쪽 방향키 + Enter(Space·Z), 또는 마우스. ESC = 아니오 (escape_result로 바꿀 수 있음, 예: "cancel")
 """
 import pico2d
 import pico2d.pico2d as pico2d_core
@@ -45,17 +45,18 @@ def inside(box, x, y):
 class ConfirmDialog:
     message_font = button_font = None
 
-    def __init__(self, lines, default="no"):
+    def __init__(self, lines, default="no", escape_result="no"):
         if ConfirmDialog.message_font is None:
             ConfirmDialog.message_font = pico2d.load_font(BOLD_FONT, 34)
             ConfirmDialog.button_font = pico2d.load_font(BOLD_FONT, 38)
         self.lines = list(lines)
         self.choice = default
+        self.escape_result = escape_result
 
     def handle_event(self, event):
         if event.type == pico2d.SDL_KEYDOWN:
             if event.key == pico2d.SDLK_ESCAPE:
-                return "no"
+                return self.escape_result
             if event.key in (pico2d.SDLK_LEFT, pico2d.SDLK_RIGHT):
                 self.choice = "no" if self.choice == "yes" else "yes"
             elif event.key in (pico2d.SDLK_RETURN, pico2d.SDLK_SPACE, pico2d.SDLK_z):

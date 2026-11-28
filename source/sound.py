@@ -72,6 +72,26 @@ def play(name):
         wav.play()
 
 
+_preview = {}                    # 미리 듣기용 따로 읽은 소리 (설정 창)
+
+
+def preview(name, master, sfx):
+    """설정 창: 아직 적용하지 않은 볼륨(전체 x 효과음, 0.0~1.0)으로 효과음을 한 번 들려줌.
+    게임에서 쓰는 소리와 따로 읽어서, 적용된 볼륨은 건드리지 않는다."""
+    if name not in _preview:
+        try:
+            _preview[name] = pico2d.load_wav(str(_find_file(name)))
+        except Exception:
+            _preview[name] = None
+    wav = _preview[name]
+    if wav is None:
+        return
+    level = round(MAX_VOLUME * SFX_BASE_VOLUME.get(name, 1.0) * _clamp(sfx) * _clamp(master))
+    wav.set_volume(level)
+    if level > 0:
+        wav.play()
+
+
 def set_sfx_base_volume(name, volume):
     """소리 하나의 기본 볼륨 (소리끼리 크기 맞출 때)."""
     SFX_BASE_VOLUME[name] = _clamp(volume)
