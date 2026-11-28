@@ -2,13 +2,15 @@
 
 버튼 (위에서부터): 새로운 시작 / 모험 이어하기 / 설정 / 게임 종료
 - 위/아래 방향키 + Enter(또는 Z·Space), 또는 마우스로 선택
-- 모험 이어하기·설정은 아직 기능이 없어서 누르면 안내 문구만 뜸
+- 새로운 시작: 저장 칸 고르기(new_game_mode.py), 모험 이어하기: 불러오기 창(load_mode.py), 설정은 아직 기능이 없어서 누르면 안내 문구만 뜸
 """
 import pico2d
 import pico2d.pico2d as pico2d_core
 
 import game_framework
 from ingame_mode import IngameMode
+from load_mode import LoadMode
+from new_game_mode import NewGameMode
 
 SCREEN_W, SCREEN_H = game_framework.SCREEN_WIDTH, game_framework.SCREEN_HEIGHT
 BOLD_FONT = r"C:\Windows\Fonts\malgunbd.ttf"
@@ -29,7 +31,7 @@ BUTTON_TOP = 638                         # 첫 버튼 위쪽 y (pico2d 아래 �
 BUTTON_H, BUTTON_GAP = 125, 39
 BUTTON_BORDER = 5
 BUTTON_FONT_SIZE = 46
-DISABLED = {"continue"}                  # 아직 기능이 없는 버튼 (흐리게)
+DISABLED = set()                         # 아직 기능이 없는 버튼 (흐리게)
 
 SCENE_DIM = 110                          # 배경 장면을 덮는 검은 막 (0~255)
 TOAST_TIME = 1.6
@@ -89,9 +91,9 @@ class TitleMode(game_framework.Mode):
 
     def choose(self, action):
         if action == "new":
-            game_framework.change_mode(IngameMode())
+            game_framework.push_mode(NewGameMode())   # 저장 칸 고르기 (뒤로가기·ESC로 돌아옴)
         elif action == "continue":
-            self._show_toast("저장된 모험이 아직 없어요")
+            game_framework.push_mode(LoadMode())   # 불러오기 창 (ESC로 돌아옴)
         elif action == "settings":
             self._show_toast("설정은 준비 중이에요")
         elif action == "quit":

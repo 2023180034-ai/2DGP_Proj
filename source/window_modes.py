@@ -6,6 +6,7 @@
 import pico2d
 
 import game_framework
+from confirm_dialog import ConfirmDialog
 
 
 class StatusMode(game_framework.Mode):
@@ -67,6 +68,7 @@ class UpgradeMode(game_framework.Mode):
         )
         if upgraded:
             ingame.apply_upgrades()
+            ingame.save_game()          # 능력치를 찍을 때마다 저장
 
     def update(self, delta_time):
         self.ingame_mode.upgrade_window.update()
@@ -76,3 +78,25 @@ class UpgradeMode(game_framework.Mode):
         ingame = self.ingame_mode
         ingame.draw()
         ingame.upgrade_window.draw(ingame.levels, ingame.gold_ui.gold)
+
+
+class ExitConfirmMode(game_framework.Mode):
+    """인게임 ESC: '메인 화면으로 가시겠습니까?' [예] [아니오] (기본 아니오).
+
+    창이 떠 있는 동안 게임은 멈춘다. 예 -> 저장하고 메인 화면으로, 아니오·ESC -> 닫고 계속.
+    """
+
+    def __init__(self, ingame_mode):
+        self.ingame_mode = ingame_mode
+        self.dialog = ConfirmDialog(["메인 화면으로 가시겠습니까?"], default="no")
+
+    def handle_event(self, event):
+        result = self.dialog.handle_event(event)
+        if result == "yes":
+            self.ingame_mode.go_to_title()               # 저장하고 메인 화면으로
+        elif result == "no":
+            game_framework.pop_mode()
+
+    def draw(self):
+        self.ingame_mode.draw()
+        self.dialog.draw()

@@ -27,6 +27,7 @@ from camera import Camera
 from collision import push_circle_out_of_box, push_circle_out_of_circle
 import direction as dirs
 import game_framework
+import save_data
 from game_over import GameOverUI
 from gold_display import GoldDisplay
 from hit_effect import HitEffect
@@ -42,7 +43,7 @@ from player import (
 from skill_hud import SkillHud
 from status_window import StatusWindow
 from upgrade_window import UpgradeWindow
-from window_modes import StatusMode, UpgradeMode
+from window_modes import ExitConfirmMode, StatusMode, UpgradeMode
 
 
 START_MAP = "boss2"  # 게임을 켜면 시작하는 맵 (보스2 테스트 중, 원래는 "boss1"). 다른 맵은 M 키로
@@ -106,10 +107,17 @@ DEMO_DISTANCE = (450, 950)               # 드래곤 발에서 목적지까지 (
 DEMO_CAMERA_OFFSET = (280, 330)          # 드래곤이 화면 왼쪽 아래쯤 오게 (왼쪽 위 제목, 오른쪽 메뉴를 덜 가림)
 
 
+# 보스를 깨면 저장되는 이름 (맵 -> 보스 이름)
+BOSS_NAMES = {"boss1": "보스 1", "boss2": "보스 2", "boss3": "보스 3"}
+
+
 class IngameMode(game_framework.Mode):
-    def __init__(self, demo=False):
-        """demo=True: 메인 화면 배경. 플레이어·UI를 그리지 않고, 죽지 않으며, 입력을 받지 않는다."""
+    def __init__(self, demo=False, save_slot=None):
+        """demo=True: 메인 화면 배경. 플레이어·UI를 그리지 않고, 죽지 않으며, 입력을 받지 않는다.
+        save_slot: 이 게임을 저장하는 칸 번호 (0~2). None이면 저장하지 않음 (데모 등).
+        저장하는 때: 시작할 때(이전 저장을 덮어씀), ESC로 메인 화면에 갈 때, 도전이 끝날 때(사망·보스 처치), 능력치 강화 때"""
         self.demo = demo
+        self.save_slot = save_slot
 
     def enter(self):
         # 골드는 맵을 바꿔도 유지된다 (게임을 끄면 사라짐, 저장은 아직 없음)
@@ -122,7 +130,9 @@ class IngameMode(game_framework.Mode):
         self.game_over = GameOverUI()
         self.skill_hud = SkillHud("slash", cooldown=SKILL_COOLDOWN, key_label="X")
         self.held_map_keys = set()  # 누르고 있는 동안 맵이 반복해서 열리지 않게 기억
+        self.cleared_bosses = []    # 깬 보스 이름 (저장됨)
         self.reset_map(DEMO_MAP if self.demo else START_MAP)
+        self.save_game()            # 새 게임: 고른 칸을 처음 상태로 덮어씀
         if self.demo:
             self.demo_timer = 0.0
             self.demo_target = None
@@ -259,7 +269,7 @@ class IngameMode(game_framework.Mode):
         if event.type == pico2d.SDL_KEYUP:
             self.held_map_keys.discard(event.key)
         if event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_ESCAPE:
-            game_framework.quit()
+            game_framework.push_mode(ExitConfirmMode(self))   # 메인 화면으로 갈지 묻기
         elif event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_c:
             game_framework.push_mode(StatusMode(self))
         elif self.game_over.active:
@@ -282,8 +292,16 @@ class IngameMode(game_framework.Mode):
             self.reset_map(self.current_map_id)  # 죽은 맵에서 처음부터 다시
         elif result == "upgrade":
             game_framework.push_mode(UpgradeMode(self))
-        elif result == "quit":
-            game_framework.quit()
+        elif result == "main":
+            self.go_to_title()
+
+    def go_to_title(self):
+        """저장하고 메인 화면으로 (사망 화면 '메인으로', ESC 확인 창 '예')."""
+        from title_mode import TitleMode  # 서로 불러오는 고리를 피하려고 여기서
+        self.save_game()
+        while len(game_framework._mode_stack) > 1:   # 위에 떠 있는 창들을 닫고
+            game_framework.pop_mode()
+        game_framework.change_mode(TitleMode())      # 게임을 메인 화면으로 바꿈
 
     def apply_upgrades(self):
         """강화 직후: 지금 플레이어 능력치에도 반영 (체력은 다시 시작할 때 가득 참)."""
@@ -527,6 +545,27 @@ class IngameMode(game_framework.Mode):
             return
         self.run_settled = True
         self.gold_ui.add(self.run_damage * self.player.gold_rate)
+        active_boss = self.boss or self.boss2 or self.boss3
+        name = BOSS_NAMES.get(self.current_map_id)
+        if active_boss is not None and active_boss.is_dead and name not in self.cleared_bosses:
+            self.cleared_bosses.append(name)
+        self.save_game()                # 사망·보스 처치: 번 골드와 깬 보스까지 저장
+
+    def save_data(self):
+        """저장할 내용 (save_data.py 형식)."""
+        return {
+            "cleared_bosses": list(self.cleared_bosses),
+            "levels": dict(self.levels),
+            "gold": int(self.gold_ui.gold),
+            "special": self.special,
+            "skills": [self.player.equipped_skill] if self.player.equipped_skill else [],
+            "map": self.current_map_id,
+        }
+
+    def save_game(self):
+        if self.demo or self.save_slot is None:
+            return
+        save_data.write_slot(self.save_slot, self.save_data())
 
     def _apply_player_attacks_to_pillars(self, player, skill_hit_events):
         """기둥 피해. 보스와 겹쳐 있으면 둘 다 맞고, 기둥 피해는 골드로 치지 않는다."""
