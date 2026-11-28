@@ -2,6 +2,8 @@ import math
 from pathlib import Path
 import pico2d
 
+import sound
+
 import direction as dirs
 from status_window import stat_value
 
@@ -43,6 +45,7 @@ PLAYER_COLLISION_RADIUS = 24
 PLAYER_HITBOX_FOOT_OFFSET = 44
 
 SPRITE_DIRECTORY = Path(__file__).resolve().parent.parent / "sprites" / "player"
+SLASH_SOUND = "knife_swish"  # sounds/ 폴더의 칼 휘두르는 소리 (볼륨은 sound.py에서)
 
 _RUN_KEYS = {pico2d.SDLK_LSHIFT, pico2d.SDLK_RSHIFT}
 _ROLL_KEY = pico2d.SDLK_SPACE
@@ -91,6 +94,10 @@ class Player:
         self.skill_sprite = pico2d.load_image(
             str(SPRITE_DIRECTORY / "player_skill1.png")
         )
+        # 칼 휘두르는 소리: Z는 판정이 시작되는 프레임에 한 번, X 연속베기는 베는 프레임마다
+        sound.load(SLASH_SOUND)  # 미리 읽어 둠 (첫 공격 때 끊기지 않게)
+        self.attack_sound_played = False
+        self.skill_sound_count = 0
 
         self.world_width = (
             pico2d.get_canvas_width() if world_width is None else world_width
@@ -348,6 +355,7 @@ class Player:
         self.attack_id += 1
         self.attack_elapsed = 0
         self.attack_hit_applied = False
+        self.attack_sound_played = False
 
     def _start_skill(self):
         if self.equipped_skill is not None and self.skill_cooldown > 0:
@@ -369,6 +377,7 @@ class Player:
         self.skill_attacking = True
         self.skill_elapsed = 0
         self.skill_hit_count = 0
+        self.skill_sound_count = 0
         self.skill_cooldown = SKILL_COOLDOWN
 
     def consume_skill_denied(self):
@@ -430,9 +439,30 @@ class Player:
             if self.skill_elapsed >= SKILL_FRAME_COUNT / SKILL_ANIMATION_FPS:
                 self.skill_elapsed = SKILL_FRAME_COUNT / SKILL_ANIMATION_FPS
                 self.skill_attacking = False
+        self._play_slash_sounds()
 
         self.clamp_to_world()
         self.animation_time += delta_time
+
+    def _play_slash_sounds(self):
+        """베는 프레임에 맞춰 휘두르는 소리를 낸다 (보스를 맞혔는지와 상관없이)."""
+        # 공격이 끝나는 프레임에 판정 프레임을 건너뛰어도 소리는 한 번 낸다
+        if not self.attack_sound_played:
+            frame = int(self.attack_elapsed * ATTACK_ANIMATION_FPS)
+            if frame >= PLAYER_ATTACK_ACTIVE_FRAME_START:
+                self.attack_sound_played = True
+                self._play_slash()
+        if self.skill_sound_count < len(SKILL_HIT_FRAMES):
+            frame = int(self.skill_elapsed * SKILL_ANIMATION_FPS)
+            while (
+                self.skill_sound_count < len(SKILL_HIT_FRAMES)
+                and frame >= SKILL_HIT_FRAMES[self.skill_sound_count]
+            ):
+                self.skill_sound_count += 1
+                self._play_slash()
+
+    def _play_slash(self):
+        sound.play(SLASH_SOUND)
 
     def clamp_to_world(self):
         """맵 경계·벽 안으로 위치를 되돌린다."""
