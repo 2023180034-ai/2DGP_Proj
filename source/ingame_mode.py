@@ -111,6 +111,9 @@ DEMO_CAMERA_OFFSET = (280, 330)          # 드래곤이 화면 왼쪽 아래쯤 
 BOSS_HIT_SOUND = "boss_hit"        # 보스가 맞을 때 효과음 (sounds/boss_hit.mp3)
 PLAYER_HIT_SOUND = "player_hit"      # 플레이어가 맞을 때 (sounds/player_hit.wav)
 MENU_MUSIC = "calm_music"            # 전투 밖 배경음 (메뉴·사망 후·강화 창)
+BOSS_MUSIC = {"boss1": "boss1_music", "boss2": "boss2_music", "boss3": "boss3_music"}   # 맵마다 전투 배경음
+BOSS_MUSIC_FADE_IN = 1.0
+BOSS_MUSIC_FADE_OUT = 1.5            # 플레이어가 쓰러지면 전투 배경음을 이만큼 동안 줄여 끔
 DEATH_MUSIC_DELAY = 2.0              # 사망음이 어느 정도 나온 뒤 배경음을 켬 (초)
 DEATH_MUSIC_FADE_IN = 2.5
 DEATH_SCREEN_DELAY = 2.0  # 플레이어가 쓰러지는 모션(1.4초)을 보고 사망 화면이 뜨기까지
@@ -163,7 +166,11 @@ class IngameMode(game_framework.Mode):
     def reset_map(self, map_id):
         if not self.demo:
             sound.stop_all()            # 이전 맵에서 나던 소리(브레스 등)를 끊음
-            sound.fade_out_music(1.0)   # 전투가 시작되면 배경음은 서서히 끔 (새 게임·이어하기·다시 시작)
+            music = BOSS_MUSIC.get(map_id)
+            if music is not None:       # 전투가 시작되면 그 맵의 보스 배경음 (새 게임·이어하기·다시 시작·맵 바꾸기, 처음부터)
+                sound.play_music(music, fade_in=BOSS_MUSIC_FADE_IN)
+            else:
+                sound.fade_out_music(1.0)
         self.death_music_wait = None    # 사망 뒤 배경음을 켜기까지 남은 시간
         self.death_screen_wait = None   # 쓰러지는 모션을 보여 준 뒤 사망 화면을 띄우기까지 남은 시간
         background = pico2d.load_image(str(MAP_IMAGE_PATHS[map_id]))
@@ -432,6 +439,7 @@ class IngameMode(game_framework.Mode):
             if player.is_dead:
                 if self.death_screen_wait is None:
                     sound.play(PLAYER_DEATH_SOUND)   # 쓰러지는 순간 한 번
+                    sound.fade_out_music(BOSS_MUSIC_FADE_OUT)   # 전투 배경음은 줄여 끔
                     self.death_screen_wait = DEATH_SCREEN_DELAY
                 else:
                     self.death_screen_wait -= delta_time

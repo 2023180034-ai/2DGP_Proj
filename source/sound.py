@@ -41,6 +41,9 @@ SFX_BASE_VOLUME = {
 # 배경음마다 기본 볼륨 (0.0 ~ 1.0), 실제 크기 = 기본 볼륨 x 음악 볼륨 x 전체 볼륨
 MUSIC_BASE_VOLUME = {
     "calm_music": 0.5,        # 메뉴·사망 후·강화 배경음 (Pixabay)
+    "boss1_music": 0.9,       # 보스1 전투 (Pixabay, 원래 소리가 작아서 크게)
+    "boss2_music": 0.45,      # 보스2 전투 (Pixabay)
+    "boss3_music": 0.4,       # 보스3 전투 (Pixabay)
 }
 
 # 사운드 테스트 룸에 보여 줄 이름과 쓰는 곳 (이름 -> (표시 이름, 쓰는 곳, "sfx" 또는 "music"))
@@ -54,7 +57,10 @@ SOUND_INFO = {
     "fireball_impact": ("파이어 볼", "보스3 파이어 볼 (날아와서 폭발)", "sfx"),
     "fire_breath": ("파이어 브레스", "보스3 파이어 브레스 (5.5초)", "sfx"),
     "ui_click": ("버튼 클릭", "메뉴·창 버튼을 누를 때", "sfx"),
-    "calm_music": ("잔잔한 배경음", "메인 화면·불러오기·설정 등 메뉴, 사망 후·강화 창 (전투 중엔 없음)", "music"),
+    "calm_music": ("잔잔한 배경음", "메인 화면·불러오기·설정 등 메뉴, 사망 후·강화 창", "music"),
+    "boss1_music": ("보스1 전투 배경음", "보스1 맵에서 싸우는 동안 (죽으면 꺼짐)", "music"),
+    "boss2_music": ("보스2 전투 배경음", "보스2 맵에서 싸우는 동안 (죽으면 꺼짐)", "music"),
+    "boss3_music": ("보스3 전투 배경음", "보스3 맵에서 싸우는 동안 (죽으면 꺼짐)", "music"),
 }
 
 _settings = {"master": 1.0, "sfx": 1.0, "music": 1.0, "muted": False}
@@ -187,6 +193,7 @@ def play_music(name, volume=None, repeat=True, fade_in=0.0):
     """배경음을 바꿔 튼다. volume: 이 곡의 기본 볼륨 (없으면 MUSIC_BASE_VOLUME), fade_in: 서서히 커지는 시간(초)."""
     global _music, _music_base, _music_name
     stop_music()
+    pico2d_core.Mix_HaltMusic()   # 서서히 꺼지는 중인 곡도 끊음 (안 그러면 새 곡을 틀 때 다 꺼질 때까지 멈춤)
     try:
         _music = pico2d.load_music(str(_find_file(name)))
     except Exception:
