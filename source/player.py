@@ -8,22 +8,32 @@ import direction as dirs
 from status_window import stat_value
 
 
-FRAME_WIDTH = 128
+FRAME_WIDTH = 128  # 화면에서 차지하는 칸 크기 (맵 끝 위치 제한 계산용)
 FRAME_HEIGHT = 128
-FRAME_COUNT = 12
+# 도트 스프라이트: 64x64 칸, 줄은 아래에서부터 아래·왼쪽·오른쪽·위 (direction 값과 같음)
+SPRITE_CELL = 64
+SPRITE_SCALE = 1.75  # 64칸을 이만큼 키워 그림 (예전 128칸 그림과 캐릭터 키를 맞춤)
+SPRITE_FOOT_SHIFT = 13  # 발 위치를 예전 그림과 맞추려고 아래로 내리는 양
+IDLE_FRAME_COUNT = 8
+IDLE_ANIMATION_FPS = 8
+WALK_FRAME_COUNT = 8
+WALK_ANIMATION_FPS = 10
 RUN_FRAME_COUNT = 8
-ROLL_FRAME_COUNT = 10
+RUN_ANIMATION_FPS = 20
+ROLL_FRAME_COUNT = 10  # 대쉬 (예전 구르기 자리: 같은 길이, 그동안 무적)
+ROLL_ANIMATION_FPS = 20
 ATTACK_FRAME_COUNT = 12
-SKILL_FRAME_WIDTH = 128
-SKILL_FRAME_HEIGHT = 128
+ATTACK_ANIMATION_FPS = 12
 SKILL_FRAME_COUNT = 18
 SKILL_ANIMATION_FPS = 15
 SKILL_HIT_FRAMES = (3, 6, 9, 12, 15)
 SKILL_COOLDOWN = 8.0  # 스킬(X) 쿨타임, 임시 값
-ANIMATION_FPS = 8
-RUN_ANIMATION_FPS = 12
-ROLL_ANIMATION_FPS = 20
-ATTACK_ANIMATION_FPS = 12
+HURT_FRAME_COUNT = 6
+HURT_ANIMATION_FPS = 12
+HURT_DURATION = HURT_FRAME_COUNT / HURT_ANIMATION_FPS
+DEATH_FRAME_COUNT = 14  # 검을 떨어뜨리고 쓰러짐, 마지막 프레임에서 멈춤
+DEATH_ANIMATION_FPS = 10
+DEATH_ANIMATION_DURATION = DEATH_FRAME_COUNT / DEATH_ANIMATION_FPS
 MOVE_SPEED = 300
 RUN_SPEED_MULTIPLIER = 1.3
 ATTACK_MOVE_SPEED_MULTIPLIER = 0.7
@@ -44,7 +54,7 @@ WALL_COLLISION_CLEARANCE = 32
 PLAYER_COLLISION_RADIUS = 24
 PLAYER_HITBOX_FOOT_OFFSET = 44
 
-SPRITE_DIRECTORY = Path(__file__).resolve().parent.parent / "sprites" / "player"
+SPRITE_DIRECTORY = Path(__file__).resolve().parent.parent / "sprites" / "player_new"
 SLASH_SOUND = "knife_swish"  # sounds/ 폴더의 칼 휘두르는 소리 (볼륨은 sound.py에서)
 
 _RUN_KEYS = {pico2d.SDLK_LSHIFT, pico2d.SDLK_RSHIFT}
@@ -82,8 +92,8 @@ class Player:
         self.run_sprite = pico2d.load_image(
             str(SPRITE_DIRECTORY / "player_run.png")
         )
-        self.roll_sprite = pico2d.load_image(
-            str(SPRITE_DIRECTORY / "player_roll.png")
+        self.roll_sprite = pico2d.load_image(  # 구르기 대신 대쉬
+            str(SPRITE_DIRECTORY / "player_dash.png")
         )
         self.attack_sprite = pico2d.load_image(
             str(SPRITE_DIRECTORY / "player_attack.png")
@@ -93,6 +103,12 @@ class Player:
         )
         self.skill_sprite = pico2d.load_image(
             str(SPRITE_DIRECTORY / "player_skill1.png")
+        )
+        self.hurt_sprite = pico2d.load_image(
+            str(SPRITE_DIRECTORY / "player_hit.png")
+        )
+        self.death_sprite = pico2d.load_image(
+            str(SPRITE_DIRECTORY / "player_death.png")
         )
         # 칼 휘두르는 소리: Z는 판정이 시작되는 프레임에 한 번, X 연속베기는 베는 프레임마다
         sound.load(SLASH_SOUND)  # 미리 읽어 둠 (첫 공격 때 끊기지 않게)
@@ -132,6 +148,8 @@ class Player:
         self.skill_hit_count = 0
         self.skill_cooldown = 0.0  # 남은 스킬 쿨타임 (초)
         self.skill_denied = False  # 쿨타임 중에 스킬 키를 눌렀는지 (UI 흔들기용)
+        self.hurt_elapsed = HURT_DURATION  # 피격 모션이 지난 시간 (끝났으면 HURT_DURATION)
+        self.death_elapsed = 0.0  # 사망 모션이 지난 시간
 
     def handle_event(self, event):
         if event.type == pico2d.SDL_KEYDOWN and event.key == _ROLL_KEY:
@@ -205,6 +223,8 @@ class Player:
         if self.is_invulnerable or self.is_dead:
             return False
         self.hp = max(0, self.hp - amount)
+        if amount > 0 and self.hurt_elapsed >= HURT_DURATION:
+            self.hurt_elapsed = 0.0  # 피격 모션 (계속 맞는 중엔 끝날 때마다 다시)
         return True
 
     @property
@@ -386,6 +406,13 @@ class Player:
         return denied
 
     def update(self, delta_time):
+        if self.is_dead:
+            # 쓰러지는 모션만 진행 (움직이지 않음)
+            self.death_elapsed = min(
+                self.death_elapsed + delta_time, DEATH_ANIMATION_DURATION
+            )
+            return
+        self.hurt_elapsed = min(self.hurt_elapsed + delta_time, HURT_DURATION)
         self.skill_cooldown = max(0.0, self.skill_cooldown - delta_time)
         screen_scale = (
             pico2d.get_canvas_height() / BASE_SCREEN_HEIGHT * self.world_scale
@@ -499,55 +526,54 @@ class Player:
         screen_scale = (
             pico2d.get_canvas_height() / BASE_SCREEN_HEIGHT * self.world_scale
         )
-        if self.rolling:
+        if self.is_dead:
+            sprite = self.death_sprite
+            frame = min(
+                int(self.death_elapsed * DEATH_ANIMATION_FPS),
+                DEATH_FRAME_COUNT - 1,
+            )
+        elif self.rolling:
             sprite = self.roll_sprite
             frame = min(
                 int(self.roll_elapsed * ROLL_ANIMATION_FPS),
                 ROLL_FRAME_COUNT - 1,
             )
-            frame_width = FRAME_WIDTH
-            frame_height = FRAME_HEIGHT
         elif self.skill_attacking:
             sprite = self.skill_sprite
             frame = min(
                 int(self.skill_elapsed * SKILL_ANIMATION_FPS),
                 SKILL_FRAME_COUNT - 1,
             )
-            frame_width = SKILL_FRAME_WIDTH
-            frame_height = SKILL_FRAME_HEIGHT
         elif self.attacking:
             sprite = self.walk_attack_sprite if self.moving else self.attack_sprite
             frame = min(
                 int(self.attack_elapsed * ATTACK_ANIMATION_FPS),
                 ATTACK_FRAME_COUNT - 1,
             )
-            frame_width = FRAME_WIDTH
-            frame_height = FRAME_HEIGHT
+        elif self.hurt_elapsed < HURT_DURATION:
+            sprite = self.hurt_sprite
+            frame = min(
+                int(self.hurt_elapsed * HURT_ANIMATION_FPS),
+                HURT_FRAME_COUNT - 1,
+            )
         elif self.moving and self.run_pressed:
             sprite = self.run_sprite
             frame = int(self.animation_time * RUN_ANIMATION_FPS) % RUN_FRAME_COUNT
-            frame_width = FRAME_WIDTH
-            frame_height = FRAME_HEIGHT
         elif self.moving:
             sprite = self.walk_sprite
-            frame = int(self.animation_time * ANIMATION_FPS) % FRAME_COUNT
-            frame_width = FRAME_WIDTH
-            frame_height = FRAME_HEIGHT
+            frame = int(self.animation_time * WALK_ANIMATION_FPS) % WALK_FRAME_COUNT
         else:
             sprite = self.idle_sprite
-            frame = int(self.animation_time * ANIMATION_FPS) % FRAME_COUNT
-            frame_width = FRAME_WIDTH
-            frame_height = FRAME_HEIGHT
-        left = frame * frame_width
+            frame = int(self.animation_time * IDLE_ANIMATION_FPS) % IDLE_FRAME_COUNT
         # 방향 값이 곧 스프라이트 시트 행 번호 (direction.py 참고)
-        bottom = self.direction * frame_height
+        size = SPRITE_CELL * SPRITE_SCALE * screen_scale
         sprite.clip_draw(
-            left,
-            bottom,
-            frame_width,
-            frame_height,
+            frame * SPRITE_CELL,
+            self.direction * SPRITE_CELL,
+            SPRITE_CELL,
+            SPRITE_CELL,
             self.x - camera_x,
-            self.y - camera_y,
-            frame_width * screen_scale,
-            frame_height * screen_scale,
+            self.y - camera_y - SPRITE_FOOT_SHIFT * screen_scale,
+            size,
+            size,
         )

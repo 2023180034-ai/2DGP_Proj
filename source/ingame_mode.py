@@ -113,6 +113,7 @@ PLAYER_HIT_SOUND = "player_hit"      # 플레이어가 맞을 때 (sounds/player
 MENU_MUSIC = "calm_music"            # 전투 밖 배경음 (메뉴·사망 후·강화 창)
 DEATH_MUSIC_DELAY = 2.0              # 사망음이 어느 정도 나온 뒤 배경음을 켬 (초)
 DEATH_MUSIC_FADE_IN = 2.5
+DEATH_SCREEN_DELAY = 2.0  # 플레이어가 쓰러지는 모션(1.4초)을 보고 사망 화면이 뜨기까지
 PLAYER_DEATH_SOUND = "player_death"  # 플레이어가 죽을 때 (sounds/player_death.wav)
 
 # 보스를 깨면 저장되는 이름 (맵 -> 보스 이름)
@@ -164,6 +165,7 @@ class IngameMode(game_framework.Mode):
             sound.stop_all()            # 이전 맵에서 나던 소리(브레스 등)를 끊음
             sound.fade_out_music(1.0)   # 전투가 시작되면 배경음은 서서히 끔 (새 게임·이어하기·다시 시작)
         self.death_music_wait = None    # 사망 뒤 배경음을 켜기까지 남은 시간
+        self.death_screen_wait = None   # 쓰러지는 모션을 보여 준 뒤 사망 화면을 띄우기까지 남은 시간
         background = pico2d.load_image(str(MAP_IMAGE_PATHS[map_id]))
         canvas_width = pico2d.get_canvas_width()
         canvas_height = pico2d.get_canvas_height()
@@ -285,6 +287,7 @@ class IngameMode(game_framework.Mode):
         # 이번 도전에서 보스에게 입힌 피해. 플레이어나 보스가 죽으면 골드로 정산
         self.run_damage = 0
         self.run_settled = False
+        self.death_screen_wait = None
         self.game_over.stop()
         self.skill_hud.reset()
 
@@ -360,8 +363,7 @@ class IngameMode(game_framework.Mode):
         previous_player_x = player.x
         previous_player_y = player.y
         previous_player_hp = player.hp
-        if not player.is_dead:
-            player.update(delta_time)
+        player.update(delta_time)       # 죽었으면 쓰러지는 모션만 진행
         self._move_through_obstacles(
             player, previous_player_x, previous_player_y
         )
@@ -428,9 +430,14 @@ class IngameMode(game_framework.Mode):
             if player.is_dead or active_boss.is_dead:
                 self._settle_run()
             if player.is_dead:
-                self.game_over.start()
-                sound.play(PLAYER_DEATH_SOUND)   # 한 번만 (사망 화면이 뜨면 update가 여기까지 안 옴)
-                self.death_music_wait = DEATH_MUSIC_DELAY
+                if self.death_screen_wait is None:
+                    sound.play(PLAYER_DEATH_SOUND)   # 쓰러지는 순간 한 번
+                    self.death_screen_wait = DEATH_SCREEN_DELAY
+                else:
+                    self.death_screen_wait -= delta_time
+                if self.death_screen_wait <= 0:  # 다 쓰러진 뒤 사망 화면 (뜬 뒤엔 update가 여기까지 안 옴)
+                    self.game_over.start()
+                    self.death_music_wait = DEATH_MUSIC_DELAY
 
         self.player_hp_bar.update(delta_time)
         self.skill_hud.update(player.skill_cooldown)
