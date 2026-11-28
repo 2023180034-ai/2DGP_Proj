@@ -16,6 +16,7 @@ import pico2d
 import pico2d.pico2d as pico2d_core
 
 import game_framework
+import sound
 from confirm_dialog import ConfirmDialog
 from ingame_mode import IngameMode
 from load_mode import (
@@ -83,11 +84,13 @@ class NewGameMode(game_framework.Mode):
                 self.selected = thing[1]
             if event.type == pico2d.SDL_MOUSEBUTTONDOWN:
                 if thing == "back":
+                    sound.click()
                     game_framework.pop_mode()
                 elif isinstance(thing, tuple):
                     self.open_dialog(thing[1])
 
     def open_dialog(self, index):
+        sound.click()
         self.dialog = index
         self.selected = index
         # 덮어쓰는 경우엔 실수로 지우지 않게 '아니오'가 먼저 골라져 있음

@@ -108,6 +108,9 @@ DEMO_DISTANCE = (450, 950)               # 드래곤 발에서 목적지까지 (
 DEMO_CAMERA_OFFSET = (280, 330)          # 드래곤이 화면 왼쪽 아래쯤 오게 (왼쪽 위 제목, 오른쪽 메뉴를 덜 가림)
 
 
+BOSS_HIT_SOUND = "boss_hit"        # 보스가 맞을 때 효과음 (sounds/boss_hit.mp3)
+PLAYER_DEATH_SOUND = "player_death"  # 플레이어가 죽을 때 (sounds/player_death.wav)
+
 # 보스를 깨면 저장되는 이름 (맵 -> 보스 이름)
 BOSS_NAMES = {"boss1": "보스 1", "boss2": "보스 2", "boss3": "보스 3"}
 
@@ -413,6 +416,7 @@ class IngameMode(game_framework.Mode):
                 self._settle_run()
             if player.is_dead:
                 self.game_over.start()
+                sound.play(PLAYER_DEATH_SOUND)   # 한 번만 (사망 화면이 뜨면 update가 여기까지 안 옴)
 
         self.player_hp_bar.update(delta_time)
         self.skill_hud.update(player.skill_cooldown)
@@ -545,6 +549,7 @@ class IngameMode(game_framework.Mode):
         if dealt:
             x, y = self._boss_hit_point(boss)
             self.hit_effects.append(HitEffect(x, y, big=big_effect))
+            sound.play(BOSS_HIT_SOUND)  # 보스1·2·3 모두, 실제로 피해가 들어갔을 때만
 
     def _boss_hit_point(self, boss):
         """보스가 맞은 지점: 보스 몸에서 플레이어 쪽 (보스2는 발 위치라 칼 높이만큼 올림)."""

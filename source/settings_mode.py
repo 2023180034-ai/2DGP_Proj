@@ -254,6 +254,7 @@ class SettingsMode(game_framework.Mode):
             self._finish_edit()               # 다른 곳을 누르면 입력 확정
         if self.dropdown_open:
             if isinstance(thing, tuple) and thing[0] == "option":
+                sound.click()
                 self.pending["resolution"] = list(settings.RESOLUTIONS[thing[1]])
             self.dropdown_open = False        # 목록 밖을 눌러도 닫힘
             if thing in ("apply", "back"):
@@ -264,8 +265,10 @@ class SettingsMode(game_framework.Mode):
         elif isinstance(thing, tuple):
             kind, key = thing
             if kind == "checkbox":
+                sound.click()
                 self.pending[key] = not self.pending[key]
             elif kind == "dropdown":
+                sound.click()
                 self.dropdown_open = True
             elif kind == "bar":
                 self.dragging = key
@@ -276,8 +279,10 @@ class SettingsMode(game_framework.Mode):
 
     def _click_button(self, name):
         if name == "back":
+            sound.click()
             self.go_back()
         elif name == "apply" and self.changed:
+            sound.click()
             settings.apply_and_save(self.pending)
             self.applied = settings.current()
             self.pending = settings.current()

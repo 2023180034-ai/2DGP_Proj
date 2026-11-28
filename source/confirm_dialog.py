@@ -10,6 +10,7 @@ import pico2d
 import pico2d.pico2d as pico2d_core
 
 import game_framework
+import sound
 
 SCREEN_W, SCREEN_H = game_framework.SCREEN_WIDTH, game_framework.SCREEN_HEIGHT
 BOLD_FONT = r"C:\Windows\Fonts\malgunbd.ttf"
@@ -60,6 +61,7 @@ class ConfirmDialog:
             if event.key in (pico2d.SDLK_LEFT, pico2d.SDLK_RIGHT):
                 self.choice = "no" if self.choice == "yes" else "yes"
             elif event.key in (pico2d.SDLK_RETURN, pico2d.SDLK_SPACE, pico2d.SDLK_z):
+                sound.click()
                 return self.choice
         elif event.type in (pico2d.SDL_MOUSEMOTION, pico2d.SDL_MOUSEBUTTONDOWN):
             x, y = event.x, SCREEN_H - 1 - event.y
@@ -67,6 +69,7 @@ class ConfirmDialog:
                 if inside(box, x, y):
                     self.choice = name
                     if event.type == pico2d.SDL_MOUSEBUTTONDOWN:
+                        sound.click()
                         return name
         return None
 

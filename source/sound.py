@@ -28,13 +28,28 @@ MAX_VOLUME = 128                 # pico2d(SDL_mixer) 볼륨 최댓값
 # 효과음마다 기본 볼륨 (0.0 ~ 1.0). 여기 없는 소리는 1.0
 SFX_BASE_VOLUME = {
     "knife_swish": 0.5,
+    "boss_hit": 0.55,         # 보스가 맞을 때 (Pixabay)
+    "ui_click": 0.6,          # 버튼 누를 때 (Pixabay)
+    "player_death": 0.6,      # 플레이어 사망 (Pixabay 음악을 낮추고 중간에 줄여 끝냄)
     "fireball_impact": 0.6,   # 보스3 파이어 볼 (Pixabay)
     "fire_breath": 0.45,      # 보스3 파이어 브레스 (fireball_impact를 길게 편집한 5.5초)
+}
+
+# 사운드 테스트 룸에 보여 줄 이름과 쓰는 곳 (이름 -> (표시 이름, 쓰는 곳, "sfx" 또는 "music"))
+# 여기 없는 sounds/ 폴더의 파일도 테스트 룸에 파일 이름 그대로 나옴
+SOUND_INFO = {
+    "knife_swish": ("칼 휘두르기", "플레이어 Z 공격 · X 연속베기 (휘두를 때마다)", "sfx"),
+    "boss_hit": ("보스 피격", "보스1·2·3이 맞을 때", "sfx"),
+    "player_death": ("플레이어 사망", "죽어서 사망 화면이 뜰 때", "sfx"),
+    "fireball_impact": ("파이어 볼", "보스3 파이어 볼 (날아와서 폭발)", "sfx"),
+    "fire_breath": ("파이어 브레스", "보스3 파이어 브레스 (5.5초)", "sfx"),
+    "ui_click": ("버튼 클릭", "메뉴·창 버튼을 누를 때", "sfx"),
 }
 
 _settings = {"master": 1.0, "sfx": 1.0, "music": 1.0, "muted": False}
 _sfx = {}                        # 이름 -> pico2d Wav (못 읽으면 None)
 _music = None                    # 지금 배경음 (pico2d Music)
+_music_name = None
 _music_base = 1.0
 
 
@@ -94,12 +109,35 @@ def stop(channel, fade=0.15, name=None):
     pico2d_core.Mix_FadeOutChannel(channel, int(fade * 1000))
 
 
+UI_SOUNDS = ("ui_click",)   # 화면이 바뀌거나 게임이 멈춰도 끊지 않는 소리 (버튼을 누르자마자 화면이 바뀌므로)
+
+
+def click():
+    """버튼을 눌렀을 때 효과음."""
+    play("ui_click")
+
+
+def _game_channels():
+    """UI 소리를 틀고 있지 않은 채널 번호들."""
+    keep = {
+        ctypes.cast(_sfx[name].wav, ctypes.c_void_p).value
+        for name in UI_SOUNDS if _sfx.get(name) is not None
+    }
+    for channel in range(pico2d_core.Mix_AllocateChannels(-1)):
+        chunk = ctypes.cast(pico2d_core.Mix_GetChunk(channel), ctypes.c_void_p).value
+        if not (pico2d_core.Mix_Playing(channel) and chunk in keep):
+            yield channel
+
+
 def stop_all():
-    pico2d_core.Mix_HaltChannel(-1)
+    """게임 효과음을 모두 끊음 (버튼 클릭음은 끝까지 남)."""
+    for channel in _game_channels():
+        pico2d_core.Mix_HaltChannel(channel)
 
 
 def pause_all():
-    pico2d_core.Mix_Pause(-1)
+    for channel in _game_channels():
+        pico2d_core.Mix_Pause(channel)
 
 
 def resume_all():
@@ -135,7 +173,7 @@ def set_sfx_base_volume(name, volume):
 # ---------- 배경음 ----------
 def play_music(name, volume=1.0, repeat=True):
     """배경음을 바꿔 튼다. volume은 이 곡의 기본 볼륨."""
-    global _music, _music_base
+    global _music, _music_base, _music_name
     stop_music()
     try:
         _music = pico2d.load_music(str(_find_file(name)))
@@ -143,6 +181,7 @@ def play_music(name, volume=1.0, repeat=True):
         _music = None
         return
     _music_base = _clamp(volume)
+    _music_name = name
     _music.set_volume(_level("music", _music_base))
     if repeat:
         _music.repeat_play()
@@ -151,10 +190,57 @@ def play_music(name, volume=1.0, repeat=True):
 
 
 def stop_music():
-    global _music
+    global _music, _music_name
     if _music is not None:
         _music.stop()
     _music = None
+    _music_name = None
+
+
+def music_playing(name=None):
+    playing = _music is not None and bool(pico2d_core.Mix_PlayingMusic())
+    return playing and (name is None or name == _music_name)
+
+
+# ---------- 사운드 테스트 룸 ----------
+def sound_list():
+    """[(이름, 표시 이름, 쓰는 곳, 종류)]: SOUND_INFO 순서, 그다음 설명이 없는 sounds/ 폴더 파일."""
+    entries = []
+    for name, (label, usage, kind) in SOUND_INFO.items():
+        if _find_file(name).exists():
+            entries.append((name, label, usage, kind))
+    known = {entry[0] for entry in entries}
+    if SOUND_DIRECTORY.exists():
+        for path in sorted(SOUND_DIRECTORY.iterdir()):
+            if path.suffix.lower() in EXTENSIONS and path.stem not in known:
+                entries.append((path.stem, path.stem, "(설명 없음, sound.py의 SOUND_INFO에 적으면 나옴)", "sfx"))
+                known.add(path.stem)
+    return entries
+
+
+def file_name(name):
+    return _find_file(name).name
+
+
+def length(name):
+    """효과음 길이 (초). 못 읽으면 None."""
+    wav = load(name)
+    if wav is None:
+        return None
+    frequency, audio_format, channels = ctypes.c_int(), ctypes.c_uint16(), ctypes.c_int()
+    if not pico2d_core.Mix_QuerySpec(ctypes.byref(frequency), ctypes.byref(audio_format), ctypes.byref(channels)):
+        return None
+    bytes_per_frame = (audio_format.value & 0xFF) // 8 * channels.value
+    return wav.wav.contents.alen / bytes_per_frame / frequency.value
+
+
+def is_playing(channel, name):
+    """play()가 돌려준 채널이 아직 그 소리를 틀고 있는지."""
+    wav = _sfx.get(name)
+    if channel is None or wav is None or not pico2d_core.Mix_Playing(channel):
+        return False
+    chunk = ctypes.cast(pico2d_core.Mix_GetChunk(channel), ctypes.c_void_p).value
+    return chunk == ctypes.cast(wav.wav, ctypes.c_void_p).value
 
 
 def pause_music():

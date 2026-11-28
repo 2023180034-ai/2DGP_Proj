@@ -2,16 +2,19 @@
 
 버튼 (위에서부터): 새로운 시작 / 모험 이어하기 / 설정 / 게임 종료
 - 위/아래 방향키 + Enter(또는 Z·Space), 또는 마우스로 선택
+- F2 키: 사운드 테스트 룸 (sound_test_mode.py, 메뉴 버튼은 없음)
 - 새로운 시작: 저장 칸 고르기(new_game_mode.py), 모험 이어하기: 불러오기 창(load_mode.py), 설정: 설정 창(settings_mode.py)
 """
 import pico2d
 import pico2d.pico2d as pico2d_core
 
 import game_framework
+import sound
 from ingame_mode import IngameMode
 from load_mode import LoadMode
 from new_game_mode import NewGameMode
 from settings_mode import SettingsMode
+from sound_test_mode import SoundTestMode
 
 SCREEN_W, SCREEN_H = game_framework.SCREEN_WIDTH, game_framework.SCREEN_HEIGHT
 BOLD_FONT = r"C:\Windows\Fonts\malgunbd.ttf"
@@ -83,6 +86,9 @@ class TitleMode(game_framework.Mode):
                 self.choose(BUTTONS[self.selected][0])
             elif event.key == pico2d.SDLK_ESCAPE:
                 game_framework.quit()
+            elif event.key == pico2d.SDLK_F2:
+                sound.click()
+                game_framework.push_mode(SoundTestMode())   # 사운드 테스트 룸 (메뉴에는 없는 개발용)
         elif event.type in (pico2d.SDL_MOUSEMOTION, pico2d.SDL_MOUSEBUTTONDOWN):
             index = self._button_at(event.x, SCREEN_H - 1 - event.y)
             if index is not None:
@@ -91,6 +97,7 @@ class TitleMode(game_framework.Mode):
                     self.choose(BUTTONS[index][0])
 
     def choose(self, action):
+        sound.click()
         if action == "new":
             game_framework.push_mode(NewGameMode())   # 저장 칸 고르기 (뒤로가기·ESC로 돌아옴)
         elif action == "continue":

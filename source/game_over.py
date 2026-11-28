@@ -17,6 +17,7 @@ from pico2d import (load_image, SDL_KEYDOWN, SDLK_UP, SDLK_DOWN, SDLK_RETURN,
                     SDL_MOUSEMOTION, SDL_MOUSEBUTTONDOWN)
 
 import game_framework
+import sound
 
 IMAGE_DIR = str(Path(__file__).resolve().parent.parent / 'sprites' / 'ui') + '/'
 SCREEN_W, SCREEN_H = game_framework.SCREEN_WIDTH, game_framework.SCREEN_HEIGHT  # 논리 해상도
@@ -79,6 +80,7 @@ class GameOverUI:
             elif e.key == SDLK_DOWN:
                 self.sel = (self.sel + 1) % len(RESULTS)
             elif e.key == SDLK_RETURN:
+                sound.click()
                 return RESULTS[self.sel]
         elif e.type in (SDL_MOUSEMOTION, SDL_MOUSEBUTTONDOWN):
             # pico2d 이벤트 y는 위가 0 -> 아래 기준으로 바꿈
@@ -87,6 +89,7 @@ class GameOverUI:
             if i is not None:
                 self.sel = i
                 if e.type == SDL_MOUSEBUTTONDOWN:
+                    sound.click()
                     return RESULTS[i]
         return None
 

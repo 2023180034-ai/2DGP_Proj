@@ -26,6 +26,7 @@ import pico2d.pico2d as pico2d_core
 
 import game_framework
 import save_data
+import sound
 from confirm_dialog import ConfirmDialog
 from status_window import RULE, stat_value
 
@@ -185,8 +186,10 @@ class LoadMode(game_framework.Mode):
             self.hover = thing
             if event.type == pico2d.SDL_MOUSEBUTTONDOWN:
                 if thing == "back":
+                    sound.click()
                     game_framework.pop_mode()
                 elif isinstance(thing, tuple):
+                    sound.click()
                     self.selected = thing[1]
                 elif thing == "start":
                     self.start()
@@ -197,6 +200,7 @@ class LoadMode(game_framework.Mode):
         """고른 저장으로 이어서 게임 시작."""
         if not self.buttons_enabled:
             return
+        sound.click()
         from ingame_mode import IngameMode  # 서로 불러오는 고리를 피하려고 여기서
         slot, data = self.selected, self.slots[self.selected]
         game_framework.pop_mode()                                       # 메인 화면으로 돌아간 뒤
@@ -205,6 +209,7 @@ class LoadMode(game_framework.Mode):
     def ask_delete(self):
         if not self.buttons_enabled:
             return
+        sound.click()
         self.confirm = ConfirmDialog(
             [f"저장{self.selected + 1}{_object_particle(self.selected + 1)} 삭제하시겠습니까?",
              "삭제한 저장은 되돌릴 수 없습니다."],
