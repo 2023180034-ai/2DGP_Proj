@@ -1,3 +1,5 @@
+import math
+import random
 import json
 from pathlib import Path
 
@@ -97,7 +99,18 @@ MAP_KEYS = {
 }
 
 
+# 메인 화면 배경용 데모: 보이지 않는 플레이어가 드래곤 주변을 돌아다니고 드래곤은 계속 기술을 씀
+DEMO_MAP = "boss3"
+DEMO_MOVE_INTERVAL = 1.4                 # 이만큼마다 새 목적지
+DEMO_DISTANCE = (450, 950)               # 드래곤 발에서 목적지까지 (월드 px)
+DEMO_CAMERA_OFFSET = (280, 330)          # 드래곤이 화면 왼쪽 아래쯤 오게 (왼쪽 위 제목, 오른쪽 메뉴를 덜 가림)
+
+
 class IngameMode(game_framework.Mode):
+    def __init__(self, demo=False):
+        """demo=True: 메인 화면 배경. 플레이어·UI를 그리지 않고, 죽지 않으며, 입력을 받지 않는다."""
+        self.demo = demo
+
     def enter(self):
         # 골드는 맵을 바꿔도 유지된다 (게임을 끄면 사라짐, 저장은 아직 없음)
         self.gold_ui = GoldDisplay(gold=0)
@@ -109,7 +122,13 @@ class IngameMode(game_framework.Mode):
         self.game_over = GameOverUI()
         self.skill_hud = SkillHud("slash", cooldown=SKILL_COOLDOWN, key_label="X")
         self.held_map_keys = set()  # 누르고 있는 동안 맵이 반복해서 열리지 않게 기억
-        self.reset_map(START_MAP)
+        self.reset_map(DEMO_MAP if self.demo else START_MAP)
+        if self.demo:
+            self.demo_timer = 0.0
+            self.demo_target = None
+            # 바로 볼거리가 나오게 첫 기술을 앞당김
+            self.boss3.fireball_cooldown = 0.8
+            self.boss3.slam_cooldown = 4.0
 
     def reset_map(self, map_id):
         background = pico2d.load_image(str(MAP_IMAGE_PATHS[map_id]))
@@ -284,6 +303,8 @@ class IngameMode(game_framework.Mode):
 
         player = self.player
         boss = self.boss
+        if self.demo:
+            self._drive_demo_player(delta_time)
         previous_player_x = player.x
         previous_player_y = player.y
         previous_player_hp = player.hp
@@ -331,6 +352,17 @@ class IngameMode(game_framework.Mode):
             if not boss.is_dead:
                 self._apply_boss_attacks(boss, player)
 
+        if self.demo:
+            # 데모: 플레이어는 보이지 않고 죽지 않는다. 카메라는 드래곤을 따라감
+            player.hp = player.max_hp
+            self._update_hit_effects()
+            dragon = self.boss3
+            self.camera.follow(
+                dragon.x + DEMO_CAMERA_OFFSET[0],
+                dragon.y + DEMO_CAMERA_OFFSET[1],
+                delta_time,
+            )
+            return
         if player.hp < previous_player_hp:
             # 어떤 공격이든 체력이 깎이면 플레이어 몸 가운데에 피격 이펙트
             self.hit_effects.append(HitEffect(player.x, player.y, kind="player"))
@@ -348,6 +380,27 @@ class IngameMode(game_framework.Mode):
         self.skill_hud.update(player.skill_cooldown)
         self.gold_ui.update()
         self.camera.follow(player.x, player.y, delta_time)
+
+    def _drive_demo_player(self, delta_time):
+        """보이지 않는 플레이어: 가끔 드래곤 주변의 새 자리를 골라 방향키로 걸어간다."""
+        player, dragon = self.player, self.boss3
+        self.demo_timer -= delta_time
+        if self.demo_timer <= 0 or self.demo_target is None:
+            self.demo_timer = DEMO_MOVE_INTERVAL
+            angle = random.uniform(0, 2 * math.pi)
+            distance = random.uniform(*DEMO_DISTANCE)
+            self.demo_target = (
+                dragon.x + math.cos(angle) * distance,
+                dragon.y + math.sin(angle) * distance * 0.7,
+            )
+        foot_x, foot_y = player.hitbox_center
+        dx, dy = self.demo_target[0] - foot_x, self.demo_target[1] - foot_y
+        keys = []
+        if abs(dx) > 40:
+            keys.append(pico2d.SDLK_RIGHT if dx > 0 else pico2d.SDLK_LEFT)
+        if abs(dy) > 40:
+            keys.append(pico2d.SDLK_UP if dy > 0 else pico2d.SDLK_DOWN)
+        player.pressed_keys = keys
 
     @staticmethod
     def _resolve_boss2_collision(player, boss2):
@@ -617,12 +670,13 @@ class IngameMode(game_framework.Mode):
             drawables.append(
                 (self.boss2.y, lambda: self.boss2.draw(camera_x, camera_y))
             )
-        drawables.append(
-            (
-                self.player.hitbox_center[1],
-                lambda: self.player.draw(camera_x, camera_y),
+        if not self.demo:
+            drawables.append(
+                (
+                    self.player.hitbox_center[1],
+                    lambda: self.player.draw(camera_x, camera_y),
+                )
             )
-        )
         for _, draw in sorted(drawables, key=lambda item: -item[0]):
             draw()
         for pillar in self.pillars:
@@ -659,6 +713,8 @@ class IngameMode(game_framework.Mode):
         )
         for effect in self.hit_effects:
             effect.draw()
+        if self.demo:
+            return                     # 메인 화면 배경: UI 없음
         self.player_hp_bar.draw()
         self.skill_hud.draw()
         if self.boss_hp_bar is not None:
