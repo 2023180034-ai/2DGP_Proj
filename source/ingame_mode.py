@@ -129,7 +129,7 @@ DEATH_MUSIC_FADE_IN = 2.5
 DEATH_SCREEN_DELAY = 2.0  # 플레이어가 쓰러지는 모션(1.4초)을 보고 사망 화면이 뜨기까지
 PLAYER_DEATH_SOUND = "player_death"  # 플레이어가 죽을 때 (sounds/player_death.wav)
 
-# 필드 아이템 (회복 물약, 폭탄): 전투 중 무작위로 떨어짐, 효과는 아직 없음 (먹으면 사라지기만)
+# 필드 아이템 (회복 물약, 폭탄): 전투 중 무작위로 떨어짐, 먹으면 물약은 체력 회복, 폭탄은 가진 폭탄 +1
 ITEM_DROP_INTERVAL = (20.0, 40.0)    # 다음 아이템이 떨어지기까지 (초, 이 사이에서 무작위)
 ITEM_DROP_DISTANCE = (150, 450)      # 플레이어 발에서 떨어지는 자리까지 (기획 px, 이 사이에서 무작위)
 ITEM_SPOT_TRIES = 40                 # 벽·장애물이 아닌 자리를 찾을 때 시도 횟수

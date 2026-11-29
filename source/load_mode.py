@@ -63,6 +63,9 @@ STAT_LABELS = {
 }
 SKILL_NAMES = {
     "combo_slash": "연속 베기",
+    "guard": "막기",
+    "spread": "스프레드 에로우",
+    "breath": "브레스",
 }
 
 # 정보 칸 안 배치
