@@ -36,6 +36,7 @@ SFX_BASE_VOLUME = {
     "player_death": 0.3,      # 플레이어 사망 (Pixabay 음악을 낮추고 중간에 줄여 끝냄)
     "fireball_impact": 0.6,   # 보스3 파이어 볼 (Pixabay)
     "fire_breath": 0.45,      # 보스3 파이어 브레스 (fireball_impact를 길게 편집한 5.5초)
+    "boss2_phase": 0.45,      # 보스2 2페이즈 진입 '쾅' (shield_slam + fireball_impact + 땅울림으로 만듦)
 }
 
 # 배경음마다 기본 볼륨 (0.0 ~ 1.0), 실제 크기 = 기본 볼륨 x 음악 볼륨 x 전체 볼륨
@@ -56,6 +57,7 @@ SOUND_INFO = {
     "player_death": ("플레이어 사망", "죽어서 사망 화면이 뜰 때", "sfx"),
     "fireball_impact": ("파이어 볼", "보스3 파이어 볼 (날아와서 폭발)", "sfx"),
     "fire_breath": ("파이어 브레스", "보스3 파이어 브레스 (5.5초)", "sfx"),
+    "boss2_phase": ("보스2 2페이즈 진입", "보스2가 하늘로 쏘고 기둥이 솟아오르는 순간 (2.2초)", "sfx"),
     "ui_click": ("버튼 클릭", "메뉴·창 버튼을 누를 때", "sfx"),
     "calm_music": ("잔잔한 배경음", "메인 화면·불러오기·설정 등 메뉴, 사망 후·강화 창", "music"),
     "boss1_music": ("보스1 전투 배경음", "보스1 맵에서 싸우는 동안 (죽으면 꺼짐)", "music"),

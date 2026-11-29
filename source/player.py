@@ -222,6 +222,11 @@ class Player:
         self.bombs = min(self.bombs, self.bomb_max)
 
     @property
+    def base_walk_speed(self):
+        """이동 속도 강화 0레벨일 때 걷기 속도 (화면 px/초). 보스2 2페이즈 레인 샤워 원이 이보다 조금 느리게 따라옴."""
+        return MOVE_SPEED * pico2d.get_canvas_height() / BASE_SCREEN_HEIGHT * self.world_scale
+
+    @property
     def skill_damage_per_hit(self):
         return int(self.attack_damage * PLAYER_SKILL_DAMAGE_RATIO)
 

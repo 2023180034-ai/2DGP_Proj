@@ -35,7 +35,7 @@ from gold_display import GoldDisplay
 from hit_effect import HitEffect
 from hp_bar import BossHpBar, PlayerHpBar
 from map_select_mode import MapSelectMode
-from pillar import PILLAR_POSITIONS, Pillar
+from pillar import HP as PILLAR_HITS, PILLAR_POSITIONS, Pillar
 from player import (
     BASE_SCREEN_HEIGHT,
     DASH_COOLDOWN,
@@ -142,6 +142,7 @@ GOD_MODE_TEXT = "무적 모드 (F4)"
 PHASE2_TEST_KEY = pico2d.SDLK_F5     # 개발용: 보스 체력을 2페이즈 시작 체력(절반)보다 100 높게
 PHASE2_TEST_MARGIN = 100
 
+
 # 보스를 깨면 저장되는 이름 (맵 -> 보스 이름)
 BOSS_NAMES = {"boss1": "보스 1", "boss2": "보스 2", "boss3": "보스 3"}
 
@@ -226,6 +227,7 @@ class IngameMode(game_framework.Mode):
         floor_bounds = None
         boss = None
         self.pillars = []
+        self.pending_pillars = []       # 보스2 2페이즈에 솟아오를 기둥 자리 (월드 좌표, 아직 안 나온 것)
         self.hit_effects = []
         self.items = []                 # 필드에 떨어진 아이템 (FieldItem)
         self.bombs = []                 # 던진 폭탄 (날아가는 중·터지는 중, ThrownBomb)
@@ -260,9 +262,8 @@ class IngameMode(game_framework.Mode):
             ]
         if map_id == "boss2":
             Pillar.zoom = unit
-            self.pillars = [
-                Pillar(x * unit, y * unit) for x, y in PILLAR_POSITIONS
-            ]
+            # 1페이즈엔 기둥 없음 -> 2페이즈에 솟아오름 (보스2는 이 목록을 장애물로 같이 봄)
+            self.pending_pillars = [(x * unit, y * unit) for x, y in PILLAR_POSITIONS]
             boss_foot_x, boss_foot_y = BOSS2_BOSS_POSITION
             self.boss2 = Boss2(
                 boss_foot_x * unit,
@@ -454,6 +455,7 @@ class IngameMode(game_framework.Mode):
         if boss2 is not None:
             if not boss2.is_dead:
                 boss2.update(player, delta_time)
+                self._summon_boss2_pillars(boss2)
             self._resolve_boss2_collision(player, boss2)
             skill_hit_events = player.consume_skill_hit_events()
             self._apply_player_attacks(player, boss2, skill_hit_events)
@@ -649,7 +651,7 @@ class IngameMode(game_framework.Mode):
                 continue
             left, bottom, right, top = pillar.get_bb()
             if math.hypot(min(max(x, left), right) - x, min(max(y, bottom), top) - y) <= radius:
-                pillar.hit(BOMB_DAMAGE)
+                pillar.hit(PILLAR_HITS)     # 폭탄은 한 방에 부서짐
                 self.hit_effects.append(HitEffect(min(max(x, left), right), min(max(y, bottom), top) + body_offset, kind="stone"))
 
     def _draw_center_message(self, text, alpha):
@@ -663,6 +665,23 @@ class IngameMode(game_framework.Mode):
         for ox, oy in ((-2, 0), (2, 0), (0, -2), (0, 2), (2, -2)):
             font.draw(x + ox, y + oy, text, (0, 0, 0))
         font.draw(x, y, text, (shade, round(shade * 0.92), round(shade * 0.84)))
+
+    def _summon_boss2_pillars(self, boss2):
+        """보스2가 2페이즈 소환 동작에서 하늘로 한 발 쏘면(pillars_called) 기둥 12개가 땅에서 솟아오름 (약 1초).
+        보스2가 그 자리에 서 있으면 그 기둥만 보스가 비킨 뒤에 솟아오름 (보스가 기둥에 갇히지 않게)."""
+        if not self.pending_pillars or not boss2.pillars_called:
+            return
+        boss_x, boss_y = boss2.foot_position
+        radius = boss2.collision_radius
+        waiting = []
+        for x, y in self.pending_pillars:
+            pillar = Pillar(x, y, summon=True)
+            left, bottom, right, top = x - 60 * Pillar.zoom, y, x + 60 * Pillar.zoom, y + 54 * Pillar.zoom
+            if left - radius < boss_x < right + radius and bottom - radius < boss_y < top + radius:
+                waiting.append((x, y))
+                continue
+            self.pillars.append(pillar)  # 같은 목록 객체라 보스2 장애물에도 바로 들어감
+        self.pending_pillars = waiting
 
     def _drive_demo_player(self, delta_time):
         """보이지 않는 플레이어: 가끔 드래곤 주변의 새 자리를 골라 방향키로 걸어간다."""
@@ -845,10 +864,10 @@ class IngameMode(game_framework.Mode):
                 and pillar.last_attack_id != player.attack_id
             ):
                 pillar.last_attack_id = player.attack_id
-                pillar.hit(player.attack_damage)
+                pillar.hit(1)               # 공격력과 상관없이 한 번 = 1 (10번에 부서짐)
                 self._add_pillar_hit_effect(pillar)
             if skill_hit_events:
-                pillar.hit(player.skill_damage_per_hit * skill_hit_events)
+                pillar.hit(skill_hit_events)  # 연속베기도 베는 한 번마다 1
                 self._add_pillar_hit_effect(pillar)
 
     def _add_pillar_hit_effect(self, pillar):
@@ -940,7 +959,7 @@ class IngameMode(game_framework.Mode):
         for zone in boss2.rain_zones:
             ticks = zone.consume_ticks()
             if ticks and zone.contains(foot_x, foot_y):
-                player.take_damage(RAIN_TICK_DAMAGE * ticks)
+                player.take_damage(round(RAIN_TICK_DAMAGE * boss2.damage_rate) * ticks)
         # 화살(스프레드 애로우): 플레이어 발에 닿으면 피해 후 사라짐, 구르는 중이면 그냥 지나감
         for arrow in boss2.arrows:
             if arrow.hits(foot_x, foot_y, player.collision_radius) and player.take_damage(
@@ -1006,7 +1025,7 @@ class IngameMode(game_framework.Mode):
             item.draw(self.camera.x, self.camera.y)
         if self.boss is not None:
             self.boss.draw(self.camera.x, self.camera.y)
-        if self.pillars or self.boss3 is not None:
+        if self.pillars or self.boss2 is not None or self.boss3 is not None:
             self._draw_with_pillars()
         else:
             self.player.draw(self.camera.x, self.camera.y)
