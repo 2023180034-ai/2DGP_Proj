@@ -147,7 +147,7 @@ LOW_HP_TEST_KEY = pico2d.SDLK_F6     # 개발용: 보스 체력을 100만 남김
 LOW_HP_TEST_VALUE = 100
 
 
-# 보스를 잡으면 쓰러진 자리에 포털 -> 다 나오고 1초 뒤 들어가면 다음 스테이지 (보스3 다음은 메인 화면)
+# 보스를 잡으면 쓰러진 자리에 포털 -> 다 나오고 1초 뒤 들어가면 다음 스테이지 (보스3 다음은 엔딩 화면)
 NEXT_STAGE = {"boss1": "boss2", "boss2": "boss3", "boss3": None}
 PORTAL_SPOT_STEP = 24                # 쓰러진 자리가 막혀 있으면(드래곤 몸·기둥 등) 이만큼씩 넓혀 가며 빈 바닥을 찾음 (기획 px)
 
@@ -240,6 +240,7 @@ class IngameMode(game_framework.Mode):
         self.hit_effects = []
         self.items = []                 # 필드에 떨어진 아이템 (FieldItem)
         self.portal = None              # 보스를 잡으면 나타나는 다음 스테이지 포털
+        self.ending_shown = False       # 보스3 포털을 타고 엔딩 화면을 띄웠는지
         self.bombs = []                 # 던진 폭탄 (날아가는 중·터지는 중, ThrownBomb)
         self.heal_effects = []          # 물약 회복 이펙트 (HealEffect)
         self.no_bomb_time = 0.0         # '폭탄이 없습니다!' 남은 시간
@@ -739,7 +740,10 @@ class IngameMode(game_framework.Mode):
         if portal.done:
             next_map = NEXT_STAGE.get(self.current_map_id)
             if next_map is None:
-                self.go_to_title()          # 마지막 보스 다음은 메인 화면
+                from ending_mode import EndingMode   # 서로 불러오는 고리를 피하려고 여기서
+                if not self.ending_shown:
+                    self.ending_shown = True
+                    game_framework.push_mode(EndingMode(self))   # 마지막 보스 다음은 엔딩
             else:
                 self.reset_map(next_map)
             return True
@@ -1131,8 +1135,8 @@ class IngameMode(game_framework.Mode):
         )
         for effect in self.hit_effects:
             effect.draw()
-        if self.demo:
-            return                     # 메인 화면 배경: UI 없음
+        if self.demo or self.ending_shown:
+            return                     # 메인 화면 배경·엔딩 배경: UI 없음
         self.player_hp_bar.draw()
         self.skill_hud.draw()
         self.dash_hud.draw()
