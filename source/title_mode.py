@@ -11,6 +11,7 @@ import pico2d.pico2d as pico2d_core
 import game_framework
 import sound
 from ingame_mode import IngameMode
+from key_help import KeyHelp
 from load_mode import LoadMode
 from new_game_mode import NewGameMode
 from settings_mode import SettingsMode
@@ -60,6 +61,7 @@ class TitleMode(game_framework.Mode):
         self.title_font = pico2d.load_font(BOLD_FONT, TITLE_FONT_SIZE)
         self.button_font = pico2d.load_font(BOLD_FONT, BUTTON_FONT_SIZE)
         self.toast_font = pico2d.load_font(BOLD_FONT, 30)
+        self.key_help = KeyHelp("title")   # F1: 개발용 키 설명
         self.selected = 0
         self.toast = None
         self.toast_time = 0.0
@@ -79,6 +81,8 @@ class TitleMode(game_framework.Mode):
 
     # ---------- 입력 ----------
     def handle_event(self, event):
+        if self.key_help.handle_event(event):
+            return                              # F1: 개발용 키 설명 열기/닫기
         if event.type == pico2d.SDL_KEYDOWN:
             if event.key == pico2d.SDLK_UP:
                 self.selected = (self.selected - 1) % len(BUTTONS)
@@ -139,6 +143,7 @@ class TitleMode(game_framework.Mode):
             y = BUTTON_TOP + 50
             _rect(x - 24, y - 28, x + width + 24, y + 28, (0, 0, 0), 200)
             self.toast_font.draw(x, y, self.toast, (255, 230, 160))
+        self.key_help.draw()                    # F1 개발용 키 설명 (맨 위)
 
     def _draw_button(self, index, action, label):
         left, bottom, right, top = self.button_box(index)

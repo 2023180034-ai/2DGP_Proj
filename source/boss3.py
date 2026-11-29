@@ -229,6 +229,15 @@ FIREBALL_SHOTS_P2 = 2
 FIRE_FLOOR_RATE_P2 = 1.5         # 2페이즈 불 장판 지속 배율 (4초 -> 6초)
 PHASE_SHIFT_SOUND = "fireball_impact"
 SPRITE_NAMES = ("idle", "walk", "fireball", "breath", "jump", "hover", "dive", "slam")
+# 쓰러짐 (phase1/dragon_death.png, phase2/dragon_death_p2.png 10프레임): 0 대기 / 1~2 고개를 들어 울부짖음
+# / 3~6 다리가 꺾이며 주저앉음 / 7 배가 바닥에 닿음(쿵 + 착지 충격) / 8~9 몸의 붉은 빛이 꺼져 감 -> 흐려지며 사라짐
+DEATH_FRAME_COUNT = 10
+DEATH_FPS = 8
+DEATH_IMPACT_FRAME = 7
+DEATH_HOLD_TIME = 0.5
+DEATH_FADE_TIME = 0.8
+DEATH_TOTAL_TIME = DEATH_FRAME_COUNT / DEATH_FPS + DEATH_HOLD_TIME + DEATH_FADE_TIME
+DEATH_SOUND = "shield_slam"
 
 with open(SPRITE_DIRECTORY / "mouth_positions.json", encoding="utf-8") as _file:
     MOUTH_POSITIONS = json.load(_file)   # 칸 안 입 위치 (그림 위 기준)
@@ -477,6 +486,12 @@ class Boss3:
         self.phase = 1
         self.phase_shift = None          # 변신 중이면 지난 시간
         self.phase_bursted = False
+        self.death_sprites = {
+            1: pico2d.load_image(str(SPRITE_DIRECTORY / "phase1" / "dragon_death.png")),
+            2: pico2d.load_image(str(SPRITE_DIRECTORY / "phase2" / "dragon_death_p2.png")),
+        }
+        self.death_elapsed = 0.0
+        self.death_impacted = False
         self.phase_sprites = {
             1: {name: getattr(self, f"{name}_sprite") for name in SPRITE_NAMES},
             2: {
@@ -542,6 +557,25 @@ class Boss3:
     def is_airborne(self):
         """공중에 떠 있으면 맞지 않고 몸 충돌도 없다."""
         return self.height > 0
+
+    # ---------- 쓰러짐 (죽은 뒤 ingame_mode가 update_death를 부름) ----------
+    @property
+    def death_done(self):
+        """쓰러지는 동작과 흐려지기까지 끝남 -> 화면에서 사라지고 포털이 나옴."""
+        return self.death_elapsed >= DEATH_TOTAL_TIME
+
+    def _death_alpha(self):
+        fade_start = DEATH_TOTAL_TIME - DEATH_FADE_TIME
+        return max(0.0, min(1.0, 1 - (self.death_elapsed - fade_start) / DEATH_FADE_TIME))
+
+    def update_death(self, delta_time):
+        self.death_elapsed += delta_time
+        self._update_bursts(delta_time)
+        if not self.death_impacted and self.death_elapsed * DEATH_FPS >= DEATH_IMPACT_FRAME:
+            self.death_impacted = True
+            self.bursts.append([self.landing_burst, self.x, self.y, self.landing_radius, 0.0])
+            if not self.silent:
+                sound.play(DEATH_SOUND)
 
     def take_damage(self, amount):
         """피해를 받고, 실제로 깎인 체력을 돌려준다 (이미 죽었거나 2페이즈로 변신 중이면 0)."""
@@ -1492,6 +1526,20 @@ class Boss3:
 
     def draw(self, camera_x=0, camera_y=0):
         scale = self.sprite_scale
+        if self.is_dead:
+            if self.death_done:
+                return
+            sprite = self.death_sprites[self.phase]
+            frame = min(DEATH_FRAME_COUNT - 1, int(self.death_elapsed * DEATH_FPS))
+            sprite.opacify(self._death_alpha())
+            sprite.clip_draw(
+                frame * FRAME_WIDTH, self.direction * FRAME_HEIGHT, FRAME_WIDTH, FRAME_HEIGHT,
+                self.x - camera_x,
+                self.y + (FRAME_HEIGHT / 2 - FOOT_FROM_BOTTOM) * scale - camera_y,
+                FRAME_WIDTH * scale, FRAME_HEIGHT * scale,
+            )
+            sprite.opacify(1.0)
+            return
         if self.phase_shift is not None:
             self._draw_phase_shift(camera_x, camera_y)
             return

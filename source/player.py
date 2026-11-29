@@ -135,6 +135,7 @@ class Player:
         self.direction = direction
         self.bombs = 0  # 가진 폭탄 수 (전투마다 0개로 시작, 필드에서 주움)
         self.god_mode = False  # 개발용 F4 무적 모드 (피해를 받지 않음)
+        self.visible = True  # 포털에 들어가면 숨김
         self.apply_stats({})
         self.attack_id = 0  # 기본 공격을 휘두를 때마다 1씩 증가
         self.pressed_keys = []
@@ -560,6 +561,8 @@ class Player:
         self.y = foot_y + foot_offset
 
     def draw(self, camera_x=0, camera_y=0):
+        if not self.visible:
+            return
         screen_scale = (
             pico2d.get_canvas_height() / BASE_SCREEN_HEIGHT * self.world_scale
         )

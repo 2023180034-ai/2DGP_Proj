@@ -47,6 +47,8 @@ from player import (
 from bomb import DAMAGE as BOMB_DAMAGE, THROW_DISTANCE as BOMB_THROW_DISTANCE, ThrownBomb
 from heal_effect import HealEffect
 from item import KINDS as ITEM_KINDS, FieldItem
+from key_help import KeyHelp
+from portal import Portal
 from skill_hud import DASH_ICON_X, BombHud, SkillHud
 from status_window import StatusWindow
 from upgrade_window import UpgradeWindow
@@ -141,7 +143,13 @@ GOD_MODE_KEY = pico2d.SDLK_F4        # 개발용: 무적 모드 켜기/끄기 (�
 GOD_MODE_TEXT = "무적 모드 (F4)"
 PHASE2_TEST_KEY = pico2d.SDLK_F5     # 개발용: 보스 체력을 2페이즈 시작 체력(절반)보다 100 높게
 PHASE2_TEST_MARGIN = 100
+LOW_HP_TEST_KEY = pico2d.SDLK_F6     # 개발용: 보스 체력을 100만 남김 (한 대 치면 쓰러짐)
+LOW_HP_TEST_VALUE = 100
 
+
+# 보스를 잡으면 쓰러진 자리에 포털 -> 다 나오고 1초 뒤 들어가면 다음 스테이지 (보스3 다음은 메인 화면)
+NEXT_STAGE = {"boss1": "boss2", "boss2": "boss3", "boss3": None}
+PORTAL_SPOT_STEP = 24                # 쓰러진 자리가 막혀 있으면(드래곤 몸·기둥 등) 이만큼씩 넓혀 가며 빈 바닥을 찾음 (기획 px)
 
 # 보스를 깨면 저장되는 이름 (맵 -> 보스 이름)
 BOSS_NAMES = {"boss1": "보스 1", "boss2": "보스 2", "boss3": "보스 3"}
@@ -172,6 +180,7 @@ class IngameMode(game_framework.Mode):
         self.bomb_hud = BombHud()
         self.message_font = pico2d.load_font(r"C:\Windows\Fonts\malgunbd.ttf", NO_BOMB_FONT_SIZE)
         self.god_mode = False
+        self.key_help = KeyHelp("game")   # F1: 개발용 키 설명
         self.god_font = pico2d.load_font(r"C:\Windows\Fonts\malgunbd.ttf", 26)
         self.held_map_keys = set()  # 누르고 있는 동안 맵이 반복해서 열리지 않게 기억
         self.cleared_bosses = list(saved.get("cleared_bosses", []))   # 깬 보스 이름 (저장됨)
@@ -230,6 +239,7 @@ class IngameMode(game_framework.Mode):
         self.pending_pillars = []       # 보스2 2페이즈에 솟아오를 기둥 자리 (월드 좌표, 아직 안 나온 것)
         self.hit_effects = []
         self.items = []                 # 필드에 떨어진 아이템 (FieldItem)
+        self.portal = None              # 보스를 잡으면 나타나는 다음 스테이지 포털
         self.bombs = []                 # 던진 폭탄 (날아가는 중·터지는 중, ThrownBomb)
         self.heal_effects = []          # 물약 회복 이펙트 (HealEffect)
         self.no_bomb_time = 0.0         # '폭탄이 없습니다!' 남은 시간
@@ -338,10 +348,16 @@ class IngameMode(game_framework.Mode):
     def handle_event(self, event):
         if event.type == pico2d.SDL_KEYUP:
             self.held_map_keys.discard(event.key)
-        if event.type == pico2d.SDL_KEYDOWN and event.key == CHEAT_GOLD_KEY:
+        if not self.demo and self.key_help.handle_event(event):
+            pass                        # F1: 개발용 키 설명 열기/닫기
+        elif event.type == pico2d.SDL_KEYDOWN and event.key == CHEAT_GOLD_KEY:
             self.add_cheat_gold()
         elif event.type == pico2d.SDL_KEYDOWN and event.key == PHASE2_TEST_KEY:
             self._set_boss_near_phase2()
+        elif event.type == pico2d.SDL_KEYDOWN and event.key == LOW_HP_TEST_KEY:
+            boss = self.boss or self.boss2 or self.boss3
+            if not self.demo and boss is not None and not boss.is_dead:
+                boss.hp = min(boss.hp, LOW_HP_TEST_VALUE)   # 이미 100보다 적으면 그대로
         elif event.type == pico2d.SDL_KEYDOWN and event.key == GOD_MODE_KEY:
             if not self.demo:
                 self.god_mode = not self.god_mode
@@ -364,6 +380,8 @@ class IngameMode(game_framework.Mode):
             and event.key == BOMB_KEY
         ):
             self._throw_bomb()
+        elif self.portal is not None and self.portal.entered:
+            pass                        # 포털에 들어가는 중엔 조작 없음
         elif not self.player.is_dead:
             self.player.handle_event(event)
             if self.player.consume_skill_denied():
@@ -459,7 +477,7 @@ class IngameMode(game_framework.Mode):
                 fall_damage = boss2.consume_fall_damage()
                 if fall_damage:                 # 기둥이 부서져 떨어진 보스2: 2000 피해
                     self._damage_boss(boss2, fall_damage, big_effect=True)
-            if not boss2.is_airborne:       # 기둥 위·떨어지는 중엔 몸 충돌 없음
+            if not boss2.is_airborne and not boss2.is_dead:   # 기둥 위·떨어지는 중·죽은 뒤엔 몸 충돌 없음
                 self._resolve_boss2_collision(player, boss2)
             skill_hit_events = player.consume_skill_hit_events()
             self._apply_player_attacks(player, boss2, skill_hit_events)
@@ -472,7 +490,7 @@ class IngameMode(game_framework.Mode):
                 boss.update(player, delta_time)
             # 공중에 뜬 보스와는 부딪히지 않고,
             # 돌진 중인 보스는 구르기(무적)로 뚫고 지나갈 수 있다.
-            if not boss.is_airborne and not (
+            if not boss.is_airborne and not boss.is_dead and not (
                 boss.charging and player.is_invulnerable
             ):
                 boss.resolve_player_collision(
@@ -521,6 +539,11 @@ class IngameMode(game_framework.Mode):
                     self.death_music_wait = DEATH_MUSIC_DELAY
 
         self._update_items(player, active_boss, delta_time)
+        for dead in (boss, boss2, self.boss3):
+            if dead is not None and dead.is_dead:
+                dead.update_death(delta_time)   # 쓰러지는 동작 -> 흐려지며 사라짐
+        if self._update_portal(player, active_boss, delta_time):
+            return                          # 포털로 다음 스테이지로 넘어감
         self._update_bombs(player, delta_time)
         for effect in self.heal_effects:
             effect.update(delta_time)
@@ -576,7 +599,7 @@ class IngameMode(game_framework.Mode):
     def _open_floor(self, player, x, y):
         """(x, y)가 플레이어가 설 수 있는 빈 바닥인지 (맵 밖·벽·돌무더기·기둥·드래곤 몸이 아님). 발 월드 좌표."""
         boxes = list(self.obstacles) + [p.get_bb() for p in self.pillars if p.alive]
-        if self.boss3 is not None:
+        if self.boss3 is not None and not self.boss3.is_dead:
             boxes.append(self.boss3.get_bb())
         saved = player.x, player.y
         offset = player.y - player.hitbox_center[1]
@@ -696,6 +719,54 @@ class IngameMode(game_framework.Mode):
             self.pillars.append(pillar)  # 같은 목록 객체라 보스2 장애물에도 바로 들어감
         self.pending_pillars = waiting
 
+    def _update_portal(self, player, active_boss, delta_time):
+        """보스가 쓰러지면 그 자리에 포털, 다 나오고 1초 뒤 플레이어 발이 닿으면 들어감 -> 다음 스테이지.
+        다음 스테이지로 넘어갔으면 True."""
+        if self.portal is None:
+            if active_boss is None or not active_boss.is_dead or player.is_dead or self.demo:
+                return False
+            if not active_boss.death_done:
+                return False                # 보스가 다 쓰러져 사라진 뒤에 포털
+            x, y = self._portal_spot(player, active_boss)
+            self.portal = Portal(x, y, player.collision_radius / PLAYER_COLLISION_RADIUS)
+        portal = self.portal
+        portal.update(delta_time)
+        if not portal.entered and portal.enterable and not player.is_dead:
+            if portal.touches(*player.hitbox_center):
+                portal.enter()              # 사라지는 동작 + 플레이어 숨김
+                player.visible = False
+                player.clear_input()
+        if portal.done:
+            next_map = NEXT_STAGE.get(self.current_map_id)
+            if next_map is None:
+                self.go_to_title()          # 마지막 보스 다음은 메인 화면
+            else:
+                self.reset_map(next_map)
+            return True
+        return False
+
+    def _portal_spot(self, player, boss):
+        """보스가 쓰러진 발 자리. 그 자리가 막혀 있으면(드래곤 몸·기둥·쓰러진 보스 몸) 가까운 빈 바닥."""
+        if hasattr(boss, "hurt_box"):                     # 보스3: x, y가 발
+            x, y = boss.x, boss.y
+        elif hasattr(boss, "foot_position"):              # 보스2: 발
+            x, y = boss.foot_position
+        else:                                             # 보스1: 몸 가운데 -> 발
+            x, y = boss.x, boss.y - boss._foot_offset()
+        scale = player.collision_radius / PLAYER_COLLISION_RADIUS
+        body = 0                                          # 죽은 보스는 사라져 몸 충돌이 없음
+        for ring in range(0, 40):
+            distance = ring * PORTAL_SPOT_STEP * scale
+            if distance < body:
+                continue
+            steps = 1 if distance == 0 else 16
+            for k in range(steps):
+                angle = -math.pi / 2 + 2 * math.pi * k / steps     # 아래쪽(화면 앞)부터
+                sx, sy = x + math.cos(angle) * distance, y + math.sin(angle) * distance
+                if self._open_floor(player, sx, sy):
+                    return sx, sy
+        return player.hitbox_center
+
     def _drive_demo_player(self, delta_time):
         """보이지 않는 플레이어: 가끔 드래곤 주변의 새 자리를 골라 방향키로 걸어간다."""
         player, dragon = self.player, self.boss3
@@ -756,8 +827,8 @@ class IngameMode(game_framework.Mode):
         한 번에 많이 움직이면 작은 사각형들 안쪽까지 파고들 수 있어서, 조금씩 움직이며 밀어낸다.
         """
         boxes = self.obstacles
-        if self.boss3 is not None and not self.boss3.is_airborne:
-            boxes = boxes + [self.boss3.get_bb()]
+        if self.boss3 is not None and not self.boss3.is_airborne and not self.boss3.is_dead:
+            boxes = boxes + [self.boss3.get_bb()]   # 죽은 드래곤은 화면에서 사라지므로 막지 않음
         if not boxes:
             return
         move_x, move_y = player.x - previous_x, player.y - previous_y
@@ -999,13 +1070,13 @@ class IngameMode(game_framework.Mode):
             lambda x, y: (x - camera_x, y - camera_y)
         )
         drawables = [(pillar.y, pillar.draw) for pillar in self.pillars]
-        if self.boss3 is not None:
+        if self.boss3 is not None and not (self.boss3.is_dead and self.boss3.death_done):   # 다 쓰러지면 사라짐
             # 공중에 뜬 드래곤은 맨 나중에 (기둥·플레이어 위에) 그린다
             sort_y = float("-inf") if self.boss3.is_airborne else self.boss3.y
             drawables.append(
                 (sort_y, lambda: self.boss3.draw(camera_x, camera_y))
             )
-        if self.boss2 is not None:
+        if self.boss2 is not None and not (self.boss2.is_dead and self.boss2.death_done):
             drawables.append(
                 (self.boss2.sort_y, lambda: self.boss2.draw(camera_x, camera_y))
             )
@@ -1036,12 +1107,14 @@ class IngameMode(game_framework.Mode):
             self.boss3.draw_ground_effects(self.camera.x, self.camera.y)
         for item in self.items:         # 바닥 아이템: 캐릭터보다 아래
             item.draw(self.camera.x, self.camera.y)
-        if self.boss is not None:
+        if self.boss is not None and not (self.boss.is_dead and self.boss.death_done):   # 다 쓰러지면 사라짐
             self.boss.draw(self.camera.x, self.camera.y)
         if self.pillars or self.boss2 is not None or self.boss3 is not None:
             self._draw_with_pillars()
         else:
             self.player.draw(self.camera.x, self.camera.y)
+        if self.portal is not None:     # 포털: 쓰러진 보스 몸에 가리지 않게 캐릭터 위에
+            self.portal.draw(self.camera.x, self.camera.y)
         if self.boss is not None:
             self.boss.draw_slam_effects(self.camera.x, self.camera.y)
         if self.boss2 is not None:
@@ -1075,3 +1148,4 @@ class IngameMode(game_framework.Mode):
         self.game_over.draw()
         # 골드는 사망 화면(어두운 막) 위에 그려서 계속 또렷하게 보이게 한다.
         self.gold_ui.draw()
+        self.key_help.draw()            # F1 개발용 키 설명 (맨 위)

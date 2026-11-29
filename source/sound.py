@@ -36,6 +36,7 @@ SFX_BASE_VOLUME = {
     "player_death": 0.3,      # 플레이어 사망 (Pixabay 음악을 낮추고 중간에 줄여 끝냄)
     "fireball_impact": 0.6,   # 보스3 파이어 볼 (Pixabay)
     "fire_breath": 0.45,      # 보스3 파이어 브레스 (fireball_impact를 길게 편집한 5.5초)
+    "boss_dust": 0.5,         # 보스1·2가 가루가 되어 사라질 때 (Pixabay 'burst', 앞 1초가 가장 크고 서서히 줄어듦)
     "boss2_phase": 0.45,      # 보스2 2페이즈 진입 '쾅' (shield_slam + fireball_impact + 땅울림으로 만듦)
 }
 
@@ -57,6 +58,7 @@ SOUND_INFO = {
     "player_death": ("플레이어 사망", "죽어서 사망 화면이 뜰 때", "sfx"),
     "fireball_impact": ("파이어 볼", "보스3 파이어 볼 (날아와서 폭발)", "sfx"),
     "fire_breath": ("파이어 브레스", "보스3 파이어 브레스 (5.5초)", "sfx"),
+    "boss_dust": ("보스 가루 사라짐", "보스1·2가 죽어 가루가 되어 사라질 때 (한 번)", "sfx"),
     "boss2_phase": ("보스2 2페이즈 진입", "보스2가 하늘로 쏘고 기둥이 솟아오르는 순간 (2.2초)", "sfx"),
     "ui_click": ("버튼 클릭", "메뉴·창 버튼을 누를 때", "sfx"),
     "calm_music": ("잔잔한 배경음", "메인 화면·불러오기·설정 등 메뉴, 사망 후·강화 창", "music"),

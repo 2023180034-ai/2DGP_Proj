@@ -9,6 +9,16 @@ import sound
 
 
 IDLE_FRAME_WIDTH = 64
+# 쓰러짐 = 가루가 되어 사라짐 (boss1_death.png 96x96 14프레임, 발 (48, 85)):
+# 0 맞고 하얗게 번쩍 / 1~12 위에서부터 잿빛 가루로 부서져 위로 흩날림 / 13 빈칸 (그림 안에서 다 사라짐)
+DEATH_CELL = 96
+DEATH_FOOT_Y = 85
+DEATH_FRAME_COUNT = 14
+DEATH_FPS = 12                  # 약 1.2초
+DEATH_HOLD_TIME = 0.0
+DEATH_FADE_TIME = 0.05          # 그림 안에서 이미 사라지므로 흐려지기는 거의 없음
+DEATH_TOTAL_TIME = DEATH_FRAME_COUNT / DEATH_FPS + DEATH_HOLD_TIME + DEATH_FADE_TIME
+DEATH_SOUND = "boss_dust"       # 가루가 되어 부서지는 소리 (쓰러지는 순간 한 번)
 IDLE_FRAME_HEIGHT = 64
 IDLE_FRAME_COUNT = 6
 IDLE_ANIMATION_FPS = 6
@@ -131,6 +141,8 @@ class Boss:
         self.idle_sprite = pico2d.load_image(
             str(SPRITE_DIRECTORY / "boss1_idle.png")
         )
+        self.death_sprite = pico2d.load_image(str(SPRITE_DIRECTORY / "boss1_death.png"))
+        self.death_elapsed = 0.0
         self.walk_sprite = pico2d.load_image(
             str(SPRITE_DIRECTORY / "boss1_walk.png")
         )
@@ -509,6 +521,37 @@ class Boss:
     def is_dead(self):
         return self.hp <= 0
 
+    # ---------- 쓰러짐 (죽은 뒤 ingame_mode가 update_death를 부름) ----------
+    @property
+    def death_done(self):
+        """쓰러지는 동작과 흐려지기까지 끝남 -> 화면에서 사라지고 포털이 나옴."""
+        return self.death_elapsed >= DEATH_TOTAL_TIME
+
+    def _death_alpha(self):
+        fade_start = DEATH_TOTAL_TIME - DEATH_FADE_TIME
+        return max(0.0, min(1.0, 1 - (self.death_elapsed - fade_start) / DEATH_FADE_TIME))
+
+    def update_death(self, delta_time):
+        if self.death_elapsed == 0:
+            sound.play(DEATH_SOUND)
+        self.death_elapsed += delta_time
+
+    def _draw_death(self, camera_x, camera_y):
+        if self.death_done:
+            return
+        scale = self.movement_scale * SPRITE_SCALE
+        frame = min(DEATH_FRAME_COUNT - 1, int(self.death_elapsed * DEATH_FPS))
+        sprite = self.death_sprite
+        sprite.opacify(self._death_alpha())
+        # 발 높이를 대기 그림(64칸, 발 59)과 맞춤
+        foot_shift = ((DEATH_FOOT_Y - DEATH_CELL / 2) - (IDLE_FOOT_Y - IDLE_FRAME_HEIGHT / 2)) * scale
+        sprite.clip_draw(
+            frame * DEATH_CELL, dirs.DOWN * DEATH_CELL, DEATH_CELL, DEATH_CELL,   # 보던 방향과 상관없이 정면
+            self.x - camera_x, self.y + foot_shift - camera_y,
+            DEATH_CELL * scale, DEATH_CELL * scale,
+        )
+        sprite.opacify(1.0)
+
     def take_damage(self, amount):
         """피해를 주고, 실제로 깎인 체력을 돌려준다 (이미 죽었으면 0)."""
         if self.is_dead:
@@ -798,6 +841,9 @@ class Boss:
             )
 
     def draw(self, camera_x=0, camera_y=0):
+        if self.is_dead:
+            self._draw_death(camera_x, camera_y)
+            return
         screen_scale = self.movement_scale * SPRITE_SCALE
         if self.jump_state == "air":
             self._draw_jump_air(camera_x, camera_y)

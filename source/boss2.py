@@ -188,6 +188,13 @@ FALL_DAMAGE = 2000
 FALL_LAND_FORWARD = 50           # 떨어지면 기둥 앞쪽(아래)으로 이만큼 (기획 px, 잔해에 끼지 않게)
 FALL_SOUND = "shield_slam"
 TELEPORT_SOUND = "knife_swish"
+# 쓰러짐 = 가루가 되어 사라짐 (boss2_death.png / phase2/boss2_death_p2.png 128x128 14프레임, 보스1과 같은 방식):
+# 0 맞고 하얗게 번쩍 / 1~12 위에서부터 잿빛 가루로 부서져 위로 흩날림 / 13 빈칸
+DEATH_FRAME_COUNT = 14
+DEATH_FPS = 12                   # 약 1.2초
+DEATH_FADE_TIME = 0.05           # 그림 안에서 이미 사라지므로 흐려지기는 거의 없음
+DEATH_TOTAL_TIME = DEATH_FRAME_COUNT / DEATH_FPS + DEATH_FADE_TIME
+DEATH_SOUND = "boss_dust"        # 가루가 되어 부서지는 소리 (쓰러지는 순간 한 번)
 
 
 SNIPE_ARROW_DRAW_SCALE = 2.5     # 스나이핑 화살을 이만큼 크게 그림: 대궁 화살 (판정 두께도 같이, 1·2페이즈 모두, 4배는 너무 커서 줄임)
@@ -505,6 +512,11 @@ class Boss2:
         self.rain_gap = 0.0
         self.fall_from = 0.0          # 떨어지기 시작한 높이
         self.fall_damage_due = 0
+        self.death_elapsed = 0.0
+        self.death_sprites = {
+            1: pico2d.load_image(str(SPRITE_DIRECTORY / "boss2_death.png")),
+            2: pico2d.load_image(str(SPRITE_DIRECTORY / "phase2" / "boss2_death_p2.png")),
+        }
         self.summon_sprite = pico2d.load_image(str(SPRITE_DIRECTORY / "phase2" / "boss2_summon_p2.png"))
         self.phase2_sprites = {
             name: pico2d.load_image(str(SPRITE_DIRECTORY / "phase2" / f"boss2_{name}_p2.png"))
@@ -562,6 +574,29 @@ class Boss2:
     def sort_y(self):
         """그릴 때 정렬용 y: 기둥 위에 있으면 기둥보다 조금 앞 (기둥 위에 그려지게)."""
         return self.y - (PILLAR_TOP_FORWARD if self.height > 0 else 0)
+
+    # ---------- 쓰러짐 (죽은 뒤 ingame_mode가 update_death를 부름) ----------
+    @property
+    def death_done(self):
+        """쓰러지는 동작과 흐려지기까지 끝남 -> 화면에서 사라지고 포털이 나옴."""
+        return self.death_elapsed >= DEATH_TOTAL_TIME
+
+    def _death_alpha(self):
+        fade_start = DEATH_TOTAL_TIME - DEATH_FADE_TIME
+        return max(0.0, min(1.0, 1 - (self.death_elapsed - fade_start) / DEATH_FADE_TIME))
+
+    def update_death(self, delta_time):
+        if self.death_elapsed == 0:
+            sound.play(DEATH_SOUND)
+        self.death_elapsed += delta_time
+        for dust in self.dusts:
+            dust[2] += delta_time
+        self.dusts = [d for d in self.dusts if d[2] < DUST_FRAME_COUNT / DUST_FPS]
+        for zone in self.rain_zones:
+            zone.update(delta_time)
+
+    def _death_frame(self):
+        return min(DEATH_FRAME_COUNT - 1, int(self.death_elapsed * DEATH_FPS))
 
     def consume_pillar_request(self):
         requests, self.pillar_requests = self.pillar_requests, 0
@@ -1094,6 +1129,19 @@ class Boss2:
     # ---------- 그리기 ----------
     def draw(self, camera_x=0, camera_y=0):
         scale = self.sprite_scale
+        if self.is_dead:
+            if self.death_done:
+                return
+            sprite = self.death_sprites[self.phase]
+            sprite.opacify(self._death_alpha())
+            sprite.clip_draw(
+                self._death_frame() * FRAME_WIDTH, dirs.DOWN * FRAME_HEIGHT,   # 보던 방향과 상관없이 정면
+                FRAME_WIDTH, FRAME_HEIGHT,
+                self.x - camera_x, self.y + (FOOT_Y - FRAME_HEIGHT / 2) * scale - camera_y,
+                FRAME_WIDTH * scale, FRAME_HEIGHT * scale,
+            )
+            sprite.opacify(1.0)
+            return
         if self.casting == "summon":
             sprite = self.summon_sprite
             frame = min(SUMMON_FRAME_COUNT - 1, int(self.cast_elapsed * SUMMON_FPS))
