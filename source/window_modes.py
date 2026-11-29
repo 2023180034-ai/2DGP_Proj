@@ -44,8 +44,13 @@ class UpgradeMode(game_framework.Mode):
     U 또는 ESC로 닫으면 사망 화면으로 돌아간다.
     """
 
+    HOLD_DELAY = 0.4        # Enter를 이만큼 누르고 있으면
+    HOLD_INTERVAL = 0.08    # 이 간격으로 계속 강화
+
     def __init__(self, ingame_mode):
         self.ingame_mode = ingame_mode
+        self.enter_held = None  # Enter를 누르고 있는 시간 (안 누르면 None)
+        self.next_repeat = 0.0
 
     def enter(self):
         self.ingame_mode.upgrade_window.visible = True
@@ -61,16 +66,40 @@ class UpgradeMode(game_framework.Mode):
             game_framework.pop_mode()
             return
         ingame = self.ingame_mode
+        if event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_F3:
+            ingame.add_cheat_gold()     # 개발용: 골드 10만 추가
+            return
+        if event.type == pico2d.SDL_KEYUP and event.key == pico2d.SDLK_RETURN:
+            self.enter_held = None
+        elif event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_RETURN:
+            self.enter_held = 0.0
+            self.next_repeat = self.HOLD_DELAY
+        elif event.type == pico2d.SDL_KEYDOWN and event.key in (pico2d.SDLK_UP, pico2d.SDLK_DOWN):
+            self.enter_held = None      # 다른 줄로 옮기면 꾹 누르기는 멈춤 (다시 눌러야 함)
         upgraded = ingame.upgrade_window.handle_event(
             event,
             ingame.levels,
             ingame.gold_ui,
         )
         if upgraded:
-            ingame.apply_upgrades()
-            ingame.save_game()          # 능력치를 찍을 때마다 저장
+            self._upgraded()
+
+    def _upgraded(self):
+        ingame = self.ingame_mode
+        ingame.apply_upgrades()
+        ingame.save_game()              # 능력치를 찍을 때마다 저장
 
     def update(self, delta_time):
+        if self.enter_held is not None:     # Enter를 꾹 누르고 있으면 계속 강화 (골드가 모자라면 흔들림)
+            self.enter_held += delta_time
+            ingame = self.ingame_mode
+            while self.enter_held >= self.next_repeat:
+                self.next_repeat += self.HOLD_INTERVAL
+                if ingame.upgrade_window.try_upgrade(ingame.levels, ingame.gold_ui):
+                    self._upgraded()
+                else:
+                    self.enter_held = None  # 더 못 올리면 멈춤
+                    break
         self.ingame_mode.upgrade_window.update()
         self.ingame_mode.gold_ui.update()
 

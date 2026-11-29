@@ -13,6 +13,7 @@ from boss import (
     Boss,
 )
 from boss2 import RAIN_TICK_DAMAGE, Boss2
+import boss3 as boss3_module
 from boss3 import (
     BREATH_TICK_DAMAGE,
     DIVE_LANDING_DAMAGE,
@@ -134,6 +135,12 @@ BOMB_EXPLOSION_SOUND = "shield_slam"   # 폭탄이 터질 때 (묵직한 쾅)
 NO_BOMB_TEXT = "폭탄이 없습니다!"
 NO_BOMB_TIME = 1.2                   # 화면 가운데 안내가 보이는 시간 (마지막 0.4초 동안 흐려짐)
 NO_BOMB_FONT_SIZE = 44
+CHEAT_GOLD_KEY = pico2d.SDLK_F3      # 개발용: 골드 10만 추가 (강화 창에서도)
+CHEAT_GOLD_AMOUNT = 100_000
+GOD_MODE_KEY = pico2d.SDLK_F4        # 개발용: 무적 모드 켜기/끄기 (맵을 바꿔도 유지, 저장 안 됨)
+GOD_MODE_TEXT = "무적 모드 (F4)"
+PHASE2_TEST_KEY = pico2d.SDLK_F5     # 개발용: 보스 체력을 2페이즈 시작 체력(절반)보다 100 높게
+PHASE2_TEST_MARGIN = 100
 
 # 보스를 깨면 저장되는 이름 (맵 -> 보스 이름)
 BOSS_NAMES = {"boss1": "보스 1", "boss2": "보스 2", "boss3": "보스 3"}
@@ -163,6 +170,8 @@ class IngameMode(game_framework.Mode):
         self.dash_hud = SkillHud("dash", cooldown=DASH_COOLDOWN, key_label="Space", x=DASH_ICON_X)
         self.bomb_hud = BombHud()
         self.message_font = pico2d.load_font(r"C:\Windows\Fonts\malgunbd.ttf", NO_BOMB_FONT_SIZE)
+        self.god_mode = False
+        self.god_font = pico2d.load_font(r"C:\Windows\Fonts\malgunbd.ttf", 26)
         self.held_map_keys = set()  # 누르고 있는 동안 맵이 반복해서 열리지 않게 기억
         self.cleared_bosses = list(saved.get("cleared_bosses", []))   # 깬 보스 이름 (저장됨)
         if self.demo:
@@ -296,6 +305,7 @@ class IngameMode(game_framework.Mode):
                 self.player.y - self.player.hitbox_center[1]
             )
         self.player.apply_stats(self.levels)
+        self.player.god_mode = getattr(self, "god_mode", False)
         self.camera = Camera(
             world_width,
             world_height,
@@ -327,7 +337,15 @@ class IngameMode(game_framework.Mode):
     def handle_event(self, event):
         if event.type == pico2d.SDL_KEYUP:
             self.held_map_keys.discard(event.key)
-        if event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_ESCAPE:
+        if event.type == pico2d.SDL_KEYDOWN and event.key == CHEAT_GOLD_KEY:
+            self.add_cheat_gold()
+        elif event.type == pico2d.SDL_KEYDOWN and event.key == PHASE2_TEST_KEY:
+            self._set_boss_near_phase2()
+        elif event.type == pico2d.SDL_KEYDOWN and event.key == GOD_MODE_KEY:
+            if not self.demo:
+                self.god_mode = not self.god_mode
+                self.player.god_mode = self.god_mode
+        elif event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_ESCAPE:
             game_framework.push_mode(ExitConfirmMode(self))   # 메인 화면으로 갈지 묻기
         elif event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_c:
             game_framework.push_mode(StatusMode(self))
@@ -361,6 +379,21 @@ class IngameMode(game_framework.Mode):
             game_framework.push_mode(UpgradeMode(self))
         elif result == "main":
             self.go_to_title()
+
+    def _set_boss_near_phase2(self):
+        """개발용 F5: 지금 보스 체력 = 2페이즈 시작 체력(최대 체력의 절반) + 100. 한두 대 치면 2페이즈."""
+        boss = self.boss or self.boss2 or self.boss3
+        if self.demo or boss is None or boss.is_dead:
+            return
+        ratio = getattr(boss3_module, "PHASE2_HP_RATIO", 0.5) if boss is self.boss3 else 0.5
+        boss.hp = min(boss.max_hp, int(boss.max_hp * ratio) + PHASE2_TEST_MARGIN)
+
+    def add_cheat_gold(self):
+        """개발용 F3: 골드 10만 추가하고 저장 (오른쪽 아래 골드가 올라가는 애니메이션)."""
+        if self.demo:
+            return
+        self.gold_ui.add(CHEAT_GOLD_AMOUNT)
+        self.save_game()
 
     def go_to_title(self):
         """저장하고 메인 화면으로 (사망 화면 '메인으로', ESC 확인 창 '예')."""
@@ -853,33 +886,35 @@ class IngameMode(game_framework.Mode):
     @staticmethod
     def _apply_boss3_attacks(boss3, player):
         foot_x, foot_y = player.hitbox_center
+        rate = boss3.damage_rate             # 2페이즈 1.4배
+        damage = lambda amount: round(amount * rate)
         for fireball in boss3.fireballs:
             # 폭발 1~2프레임: 타원 안이면 한 번 피해 (구르기 중이면 다음 프레임까지 기회가 남음)
             if (
                 fireball.explosion_damage_active
                 and fireball.contains(foot_x, foot_y)
-                and player.take_damage(FIREBALL_DAMAGE)
+                and player.take_damage(damage(FIREBALL_DAMAGE))
             ):
                 fireball.explosion_hit_done = True
             # 불 장판: 0.5초마다 15 (구르는 중이면 그 한 번은 무시)
             ticks = fireball.consume_floor_ticks()
             if ticks and fireball.contains(foot_x, foot_y):
-                player.take_damage(FIRE_FLOOR_TICK_DAMAGE * ticks)
+                player.take_damage(damage(FIRE_FLOOR_TICK_DAMAGE) * ticks)
         # 파이어 브레스: 0.5초마다 30, 원뿔 안에 몸 가운데가 있으면 (구르는 중이면 그 한 번은 무시)
         ticks = boss3.consume_breath_ticks()
         if ticks and boss3.breath_contains(player.x, player.y):
-            player.take_damage(BREATH_TICK_DAMAGE * ticks)
+            player.take_damage(damage(BREATH_TICK_DAMAGE) * ticks)
         # 낙하: 박차는 순간 주변 40, 착지 순간 원 안 150 (각각 한 번)
         if (
             boss3.takeoff_hit_active
             and boss3.takeoff_hits(foot_x, foot_y)
-            and player.take_damage(DIVE_TAKEOFF_DAMAGE)
+            and player.take_damage(damage(DIVE_TAKEOFF_DAMAGE))
         ):
             boss3.takeoff_hit_done = True
         if (
             boss3.landing_hit_active
             and boss3.landing_hits(foot_x, foot_y)
-            and player.take_damage(DIVE_LANDING_DAMAGE)
+            and player.take_damage(damage(DIVE_LANDING_DAMAGE))
         ):
             boss3.landing_hit_done = True
         # 공중 브레스: 1차는 띠 위, 2차는 네모 칸 안이면 80 (각각 한 번, 불길이 붙어 있는 동안)
@@ -887,14 +922,14 @@ class IngameMode(game_framework.Mode):
         if (
             wave is not None
             and boss3.sky_hits(wave, foot_x, foot_y)
-            and player.take_damage(SKY_DAMAGE)
+            and player.take_damage(damage(SKY_DAMAGE))
         ):
             boss3.sky_hit_done[wave - 1] = True
         # 앞발 공격: 내려치는 순간 부채꼴 안이면 90 (한 번)
         if (
             boss3.slam_hit_active
             and boss3.slam_hits(foot_x, foot_y)
-            and player.take_damage(SLAM_DAMAGE)
+            and player.take_damage(damage(SLAM_DAMAGE))
         ):
             boss3.slam_hit_done = True
 
@@ -997,6 +1032,10 @@ class IngameMode(game_framework.Mode):
         self.skill_hud.draw()
         self.dash_hud.draw()
         self.bomb_hud.draw()
+        if self.god_mode:               # 왼쪽 위: 무적 모드 표시
+            for ox, oy in ((-2, 0), (2, 0), (0, -2), (0, 2)):
+                self.god_font.draw(24 + ox, pico2d.get_canvas_height() - 40 + oy, GOD_MODE_TEXT, (0, 0, 0))
+            self.god_font.draw(24, pico2d.get_canvas_height() - 40, GOD_MODE_TEXT, (255, 214, 110))
         if self.no_bomb_time > 0:
             self._draw_center_message(NO_BOMB_TEXT, min(1.0, self.no_bomb_time / 0.4))
         if self.boss_hp_bar is not None:

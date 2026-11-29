@@ -134,6 +134,7 @@ class Player:
         self.y = self.world_height / 2 if spawn_y is None else spawn_y
         self.direction = direction
         self.bombs = 0  # 가진 폭탄 수 (전투마다 0개로 시작, 필드에서 주움)
+        self.god_mode = False  # 개발용 F4 무적 모드 (피해를 받지 않음)
         self.apply_stats({})
         self.attack_id = 0  # 기본 공격을 휘두를 때마다 1씩 증가
         self.pressed_keys = []
@@ -233,8 +234,8 @@ class Player:
         return self.hp <= 0
 
     def take_damage(self, amount):
-        """피해를 입으면 True. 무적(구르기)이거나 이미 죽었으면 False."""
-        if self.is_invulnerable or self.is_dead:
+        """피해를 입으면 True. 무적(대쉬·F4 무적 모드)이거나 이미 죽었으면 False."""
+        if self.is_invulnerable or self.is_dead or self.god_mode:
             return False
         self.hp = max(0, self.hp - amount)
         if amount > 0 and self.hurt_elapsed >= HURT_DURATION:
@@ -489,8 +490,11 @@ class Player:
             if self.attack_elapsed >= ATTACK_DURATION - 1e-9:
                 self.attack_elapsed = ATTACK_DURATION
                 self.attacking = False
+        if self.attack_key_held and not self.attacking:
+            self._start_attack()  # Z를 꾹 누르고 있으면 한 번 휘두른 뒤 바로 다시 (대쉬·스킬 중엔 끝난 뒤)
         if self.skill_attacking:
-            self.skill_elapsed += delta_time
+            # 공격 속도가 오르면 X 연속베기도 그만큼 빨리 진행 (베는 프레임·경직 시간도 같이 짧아짐, 쿨타임은 그대로)
+            self.skill_elapsed += delta_time * self.attack_speed
             if self.skill_elapsed >= SKILL_FRAME_COUNT / SKILL_ANIMATION_FPS:
                 self.skill_elapsed = SKILL_FRAME_COUNT / SKILL_ANIMATION_FPS
                 self.skill_attacking = False

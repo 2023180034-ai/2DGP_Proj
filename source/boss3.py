@@ -4,8 +4,8 @@
                스킬 1. 파이어 볼, 스킬 2. 파이어 브레스 (기술을 쓰는 동안은 멈춤),
                스킬 3. 낙하 (날아올라 플레이어를 노리다 떨어짐),
                스킬 4. 공중 브레스 (화면 밖에서 격자 모양으로 두 번 불을 뿜음),
-               스킬 5. 앞발 공격 (앞쪽 부채꼴 내려치기)
-아직 없는 것: 2페이즈.
+               스킬 5. 앞발 공격 (앞쪽 부채꼴 내려치기),
+               2페이즈 (체력 절반 이하: 몸의 금에 용암이 차오른 그림으로 바뀌고 더 빠르고 자주 공격)
 
 스프라이트 규칙 (sprites/boss3/, 1페이즈와 2페이즈 시트의 규칙이 같음):
 - 한 칸 256x200, 8프레임, 발 기준점 = 칸 아래에서 46px 위, 가로 가운데
@@ -205,6 +205,31 @@ PAW_POINTS = {
 
 BOSS3_SKILL_GAP = 4.0            # 기술이 끝나고 다음 기술까지 최소 간격 (보스2와 같음)
 
+# ---------------- 2페이즈 (체력 절반 이하) ----------------
+# 체력이 절반 이하가 되면, 쓰던 기술이 끝나는 대로 그 자리에서 변신:
+#   0초      땅이 갈라지는 충격(takeoff_burst) + 몸이 떨림
+#   0~0.9초  1페이즈 그림이 용암을 머금은 2페이즈 그림(phase2/*_p2.png)으로 서서히 바뀜
+#   0.9초    용암이 터지는 충격(landing_burst) + 폭발음
+#   ~2초     포효하며 서 있음 -> 2페이즈 시작
+# 변신하는 2초 동안은 맞지 않는다.
+# 2페이즈: 공격 속도는 1페이즈와 같음 (PHASE2_ATTACK_SPEED를 올리면 기술 동작이 빨라지고 쿨타임·간격이 그만큼 짧아짐),
+#          피해 1.4배 (ingame_mode가 damage_rate를 곱함),
+#          앞발 공격 3연타 '딱 딱 . 따닥' (두 번은 정박, 한 박 쉬고 마지막은 반 박 늦은 엇박),
+#          파이어 볼 정박 2연발 + 불 장판 1.5배 오래
+PHASE2_HP_RATIO = 0.5
+PHASE_SHIFT_TIME = 2.0
+PHASE_SHIFT_FADE = 0.9           # 그림이 바뀌는 시간 (끝에 용암 폭발)
+PHASE_SHIFT_SHAKE = 2            # 변신 중 몸이 떨리는 폭 (도트 원본 px)
+PHASE2_ATTACK_SPEED = 1.0          # 1.2로 했다가 되돌림 (1페이즈와 같은 속도)
+PHASE2_DAMAGE_RATE = 1.4
+SLAM_BEAT = 0.5                  # 2페이즈 앞발 3연타 한 박 (초)
+SLAM_BEATS_P2 = (0, 1, 2.5)      # 첫 내려침 기준 박자: 딱(0) 딱(1) . 따닥(2.5 = 한 박 쉬고 엇박)
+FIREBALL_BEAT = 0.5              # 2페이즈 파이어 볼 두 발 사이 (정박)
+FIREBALL_SHOTS_P2 = 2
+FIRE_FLOOR_RATE_P2 = 1.5         # 2페이즈 불 장판 지속 배율 (4초 -> 6초)
+PHASE_SHIFT_SOUND = "fireball_impact"
+SPRITE_NAMES = ("idle", "walk", "fireball", "breath", "jump", "hover", "dive", "slam")
+
 with open(SPRITE_DIRECTORY / "mouth_positions.json", encoding="utf-8") as _file:
     MOUTH_POSITIONS = json.load(_file)   # 칸 안 입 위치 (그림 위 기준)
 _MOUTH_KEY = {dirs.DOWN: "down", dirs.LEFT: "left", dirs.RIGHT: "right", dirs.UP: "up"}
@@ -215,7 +240,7 @@ class Fireball:
 
     images = {}
 
-    def __init__(self, start_x, start_y, target_x, target_y, map_scale):
+    def __init__(self, start_x, start_y, target_x, target_y, map_scale, floor_duration=FIRE_FLOOR_DURATION):
         if not Fireball.images:
             effect = SPRITE_DIRECTORY / "effect"
             Fireball.images = {
@@ -227,6 +252,7 @@ class Fireball:
         self.start_x, self.start_y = start_x, start_y
         self.x, self.y = target_x, target_y
         self.map_scale = map_scale
+        self.floor_duration = floor_duration
         self.elapsed = 0.0
         self.exploded_at = None
         self.explosion_hit_done = False
@@ -270,7 +296,7 @@ class Fireball:
         return (
             self.exploded_at is not None
             and self.elapsed - self.exploded_at
-            < FIRE_FLOOR_DURATION - FIREBALL_TIME_EPSILON
+            < self.floor_duration - FIREBALL_TIME_EPSILON
         )
 
     @property
@@ -287,7 +313,7 @@ class Fireball:
             self.exploded_at = FIREBALL_FLIGHT_TIME
             self.next_tick = self.exploded_at + FIRE_FLOOR_TICK
         if self.next_tick is not None:
-            end = self.exploded_at + FIRE_FLOOR_DURATION
+            end = self.exploded_at + self.floor_duration
             while (
                 self.next_tick <= self.elapsed + FIREBALL_TIME_EPSILON
                 and self.next_tick <= end + FIREBALL_TIME_EPSILON
@@ -447,6 +473,56 @@ class Boss3:
         self.animation_time = 0.0
         self.walk_animation_time = 0.0
         self.moving = False
+        # 2페이즈: 두 페이즈 그림 (칸 배치·프레임 수가 같아서 이미지만 바꿔 끼움)
+        self.phase = 1
+        self.phase_shift = None          # 변신 중이면 지난 시간
+        self.phase_bursted = False
+        self.phase_sprites = {
+            1: {name: getattr(self, f"{name}_sprite") for name in SPRITE_NAMES},
+            2: {
+                name: pico2d.load_image(str(SPRITE_DIRECTORY / "phase2" / f"dragon_{name}_p2.png"))
+                for name in SPRITE_NAMES
+            },
+        }
+
+    @property
+    def attack_speed(self):
+        """기술 동작 속도 배율 (2페이즈 1.2배)."""
+        return PHASE2_ATTACK_SPEED if self.phase == 2 else 1.0
+
+    @property
+    def cooldown_rate(self):
+        """기술 쿨타임·기술 사이 간격 배율 (공격 속도가 빠른 만큼 짧아짐)."""
+        return 1.0 / self.attack_speed
+
+    @property
+    def damage_rate(self):
+        """플레이어가 받는 피해 배율 (2페이즈 1.4배, ingame_mode에서 곱함)."""
+        return PHASE2_DAMAGE_RATE if self.phase == 2 else 1.0
+
+    @property
+    def move_speed(self):
+        return BOSS3_MOVE_SPEED
+
+    def _start_phase_shift(self):
+        self.phase_shift = 0.0
+        self.phase_bursted = False
+        self.moving = False
+        self.bursts.append([self.takeoff_burst, self.x, self.y, self.takeoff_radius, 0.0])
+
+    def _update_phase_shift(self, delta_time):
+        self.phase_shift += delta_time
+        if not self.phase_bursted and self.phase_shift >= PHASE_SHIFT_FADE:
+            self.phase_bursted = True
+            self.phase = 2
+            for name, image in self.phase_sprites[2].items():
+                setattr(self, f"{name}_sprite", image)
+            self.bursts.append([self.landing_burst, self.x, self.y, self.landing_radius, 0.0])
+            if not self.silent:
+                sound.play(PHASE_SHIFT_SOUND)
+        if self.phase_shift >= PHASE_SHIFT_TIME:
+            self.phase_shift = None
+            self.skill_gap = BOSS3_SKILL_GAP * self.cooldown_rate
 
     @property
     def sprite_scale(self):
@@ -468,8 +544,8 @@ class Boss3:
         return self.height > 0
 
     def take_damage(self, amount):
-        """피해를 받고, 실제로 깎인 체력을 돌려준다 (이미 죽었으면 0)."""
-        if self.is_dead:
+        """피해를 받고, 실제로 깎인 체력을 돌려준다 (이미 죽었거나 2페이즈로 변신 중이면 0)."""
+        if self.is_dead or self.phase_shift is not None:
             return 0
         dealt = min(self.hp, amount)
         self.hp -= dealt
@@ -519,18 +595,31 @@ class Boss3:
             i for i in self.paw_impacts if i[3] * SLAM_IMPACT_FPS < SLAM_IMPACT_FRAME_COUNT
         ]
         self._update_bursts(delta_time)
+        if self.phase_shift is not None:
+            self._update_phase_shift(delta_time)
+            return                     # 변신하는 동안은 멈춤
+        if (
+            self.phase == 1
+            and not self.casting
+            and self.height == 0
+            and not self.is_dead
+            and self.hp <= self.max_hp * PHASE2_HP_RATIO
+        ):
+            self._start_phase_shift()  # 쓰던 기술이 끝나면 그 자리에서 변신
+            return
         if not self.casting:
             self.skill_gap = max(0.0, self.skill_gap - delta_time)
+        cast_dt = delta_time * self.attack_speed     # 2페이즈: 기술 동작이 빨라짐
         if self.casting == "fireball":
-            self._update_fireball_cast(player, delta_time)
+            self._update_fireball_cast(player, cast_dt)
         elif self.casting == "breath":
-            self._update_breath_cast(player, delta_time)
+            self._update_breath_cast(player, cast_dt)
         elif self.casting == "dive":
-            self._update_dive_cast(player, delta_time)
+            self._update_dive_cast(player, cast_dt)
         elif self.casting == "sky":
-            self._update_sky_cast(player, delta_time)
+            self._update_sky_cast(player, cast_dt)
         elif self.casting == "slam":
-            self._update_slam_cast(delta_time)
+            self._update_slam_cast(player, cast_dt)
         elif self.skill_gap == 0:
             self._choose_skill(player)
         if self.casting:
@@ -552,7 +641,7 @@ class Boss3:
         stop = STOP_GAP * self.sprite_scale
         if distance > 0 and gap > stop:
             step = min(
-                BOSS3_MOVE_SPEED * self.movement_scale * delta_time, gap - stop
+                self.move_speed * self.movement_scale * delta_time, gap - stop
             )
             old_x, old_y = self.x, self.y
             self.x += dx / distance * step
@@ -585,20 +674,44 @@ class Boss3:
         self._face(foot_x - self.x, foot_y - self.y)
         self.casting = "fireball"
         self.cast_elapsed = 0.0
-        self.fireball_fired = False
-        self.fireball_cooldown = FIREBALL_COOLDOWN
+        self.fireball_fired = 0          # 쏜 불덩이 수
+        self.fireball_cooldown = FIREBALL_COOLDOWN * self.cooldown_rate
+
+    @property
+    def _fireball_shot_times(self):
+        """불덩이를 쏘는 때 (기술 시간). 1페이즈 한 발, 2페이즈는 정박으로 두 발."""
+        first = FIREBALL_FIRE_FRAME / FIREBALL_CAST_FPS
+        shots = FIREBALL_SHOTS_P2 if self.phase == 2 else 1
+        return [first + FIREBALL_BEAT * i for i in range(shots)]
+
+    def _fireball_frame(self):
+        """dragon_fireball 프레임: 2페이즈는 첫 발 뒤 3~4프레임으로 다시 입을 모았다가 5프레임에 또 쏨."""
+        t = self.cast_elapsed
+        shots = self._fireball_shot_times
+        last = shots[-1]
+        fire = FIREBALL_FIRE_FRAME / FIREBALL_CAST_FPS
+        if t < shots[0]:
+            return int(t * FIREBALL_CAST_FPS)
+        if t >= last:                                     # 마지막 발부터는 원래 순서대로 5 -> 9
+            return min(FIREBALL_CAST_FRAME_COUNT - 1, int((t - last + fire) * FIREBALL_CAST_FPS))
+        since = t - max(s for s in shots if s <= t)
+        if since < 1 / FIREBALL_CAST_FPS:
+            return FIREBALL_FIRE_FRAME                    # 쏜 순간
+        return 3 if since < (FIREBALL_BEAT + 1 / FIREBALL_CAST_FPS) / 2 else 4   # 다시 입에 불을 모음
 
     def _update_fireball_cast(self, player, delta_time):
         self.cast_elapsed += delta_time
-        frame = int(self.cast_elapsed * FIREBALL_CAST_FPS)
-        if not self.fireball_fired and frame >= FIREBALL_FIRE_FRAME:
-            self.fireball_fired = True
+        shots = self._fireball_shot_times
+        while self.fireball_fired < len(shots) and self.cast_elapsed >= shots[self.fireball_fired]:
+            self.fireball_fired += 1
             mouth_x, mouth_y = self.mouth_position("fireball", FIREBALL_FIRE_FRAME)
             target_x, target_y = player.hitbox_center   # 쏘는 순간 플레이어 발밑
+            floor = FIRE_FLOOR_DURATION * (FIRE_FLOOR_RATE_P2 if self.phase == 2 else 1.0)
             self.fireballs.append(
-                Fireball(mouth_x, mouth_y, target_x, target_y, self.map_scale)
+                Fireball(mouth_x, mouth_y, target_x, target_y, self.map_scale, floor)
             )
-        if frame >= FIREBALL_CAST_FRAME_COUNT:
+        end = shots[-1] + (FIREBALL_CAST_FRAME_COUNT - FIREBALL_FIRE_FRAME) / FIREBALL_CAST_FPS
+        if self.cast_elapsed >= end:
             self._end_skill()
 
     # ---------- 기술 고르기 ----------
@@ -635,7 +748,7 @@ class Boss3:
 
     def _end_skill(self):
         self.casting = None
-        self.skill_gap = BOSS3_SKILL_GAP
+        self.skill_gap = BOSS3_SKILL_GAP * self.cooldown_rate
 
     def _add_crater(self, x, y, radius_x):
         self.craters.append((x, y, radius_x))
@@ -682,7 +795,7 @@ class Boss3:
         self._face(foot_x - self.x, foot_y - self.y)
         self.casting = "dive"
         self.cast_elapsed = 0.0
-        self.dive_cooldown = DIVE_COOLDOWN
+        self.dive_cooldown = DIVE_COOLDOWN * self.cooldown_rate
         self.dive_target = self._floor_point(foot_x, foot_y)
         self.dive_kicked = self.dive_landed = False
         self.takeoff_hit_done = self.landing_hit_done = False
@@ -868,40 +981,81 @@ class Boss3:
         return self._in_slam_fan(x, y, self.direction)
 
     @property
+    def _slam_hit_times(self):
+        """내려치는 때 (기술 시간). 1페이즈 한 번, 2페이즈 '딱 딱 . 따닥' 세 번."""
+        hit = self._slam_times[1]
+        beats = SLAM_BEATS_P2 if self.phase == 2 else (0,)
+        return [hit + SLAM_BEAT * b for b in beats]
+
+    @property
+    def _slam_end(self):
+        return self._slam_hit_times[-1] + SLAM_HIT_TIME + SLAM_RECOVER_TIME
+
+    def _slam_segment(self):
+        """지금 몇 번째 내려침 뒤인지와, 다음 내려침까지 다시 들어 올리는 진행도 (0~1, 들어 올리는 중이 아니면 None)."""
+        t = self.cast_elapsed
+        hits = self._slam_hit_times
+        done = [k for k, h in enumerate(hits) if h <= t]
+        if not done:
+            return -1, None
+        k = done[-1]
+        start = hits[k] + SLAM_HIT_TIME
+        if k == len(hits) - 1 or t < start:
+            return k, None
+        return k, (t - start) / (hits[k + 1] - start)
+
+    @property
     def slam_hit_active(self):
         if self.casting != "slam" or self.slam_hit_done:
             return False
-        _, hit, hit_end, _ = self._slam_times
-        return hit <= self.cast_elapsed < hit_end
+        return any(h <= self.cast_elapsed < h + SLAM_HIT_TIME for h in self._slam_hit_times)
 
     def _start_slam_cast(self, player):
         foot_x, foot_y = player.hitbox_center
         self._face(foot_x - self.x, foot_y - self.y)   # 방향은 여기서 정하고 고정
         self.casting = "slam"
         self.cast_elapsed = 0.0
-        self.slam_cooldown = SLAM_COOLDOWN
+        self.slam_cooldown = SLAM_COOLDOWN * self.cooldown_rate
         self.slam_hit_done = False
-        self.slam_impacted = False
+        self.slam_impacted = 0           # 내려친 횟수
+        self.slam_aimed = 0              # 다시 노린 횟수 (2페이즈 연타)
 
-    def _update_slam_cast(self, delta_time):
+    def _update_slam_cast(self, player, delta_time):
         self.cast_elapsed += delta_time
-        _, hit, _, end = self._slam_times
-        if not self.slam_impacted and self.cast_elapsed >= hit:
-            self.slam_impacted = True
+        hits = self._slam_hit_times
+        # 연타: 내려친 뒤 다시 들어 올릴 때 플레이어 쪽으로 다시 돌아봄
+        k, _ = self._slam_segment()
+        if 0 <= k < len(hits) - 1 and self.slam_aimed <= k and self.cast_elapsed >= hits[k] + SLAM_HIT_TIME:
+            self.slam_aimed = k + 1
+            foot_x, foot_y = player.hitbox_center
+            self._face(foot_x - self.x, foot_y - self.y)
+        while self.slam_impacted < len(hits) and self.cast_elapsed >= hits[self.slam_impacted]:
+            self.slam_impacted += 1
+            self.slam_hit_done = False   # 내려칠 때마다 새로 한 번 맞을 수 있음
             self.paw_impacts.append([*self.paw_position(), self.direction, 0.0])
-        if self.cast_elapsed >= end:
+        if self.cast_elapsed >= self._slam_end:
             self._end_skill()
 
     def _slam_frame(self):
         t = self.cast_elapsed
-        warning_end, hit, hit_end, end = self._slam_times
+        warning_end = self._slam_times[0]
+        hits = self._slam_hit_times
         if t < warning_end:
             return min(3, int(t / warning_end * 4))
-        if t < hit:
+        if t < hits[0]:
             return 4
-        if t < hit_end:
+        k, raise_progress = self._slam_segment()
+        if t < hits[k] + SLAM_HIT_TIME:
             return 5
-        return min(8, 6 + int((t - hit_end) / SLAM_RECOVER_TIME * 3))
+        if raise_progress is not None:                 # 연타: 앞발을 살짝 내렸다 다시 치켜듦 6 -> 2 -> 3 -> 4
+            if raise_progress < 0.2:
+                return 6
+            if raise_progress < 0.5:
+                return 2
+            if raise_progress < 0.8:
+                return 3
+            return 4
+        return min(8, 6 + int((t - hits[k] - SLAM_HIT_TIME) / SLAM_RECOVER_TIME * 3))
 
     def _draw_fan(self, image, frame, x, y, direction, camera_x, camera_y):
         """오른쪽을 향한 부채꼴 그림을 방향대로 돌려 그린다.
@@ -918,12 +1072,16 @@ class Boss3:
         )
 
     def _draw_slam_ground(self, camera_x, camera_y):
-        if self.casting == "slam" and self.cast_elapsed < self._slam_times[1]:
-            frame = min(
-                SLAM_WARNING_FRAME_COUNT - 1,
-                int(self.cast_elapsed / SLAM_WARNING_TIME * SLAM_WARNING_FRAME_COUNT),
-            )
-            self._draw_fan(self.paw_warning, frame, *self.paw_position(), self.direction, camera_x, camera_y)
+        if self.casting == "slam":
+            k, raise_progress = self._slam_segment()
+            frame = None
+            if self.cast_elapsed < self._slam_hit_times[0]:
+                frame = int(self.cast_elapsed / SLAM_WARNING_TIME * SLAM_WARNING_FRAME_COUNT)
+            elif raise_progress is not None:            # 연타: 다음 내려침 예고가 다시 차오름
+                frame = int(raise_progress * SLAM_WARNING_FRAME_COUNT)
+            if frame is not None:
+                frame = min(SLAM_WARNING_FRAME_COUNT - 1, frame)
+                self._draw_fan(self.paw_warning, frame, *self.paw_position(), self.direction, camera_x, camera_y)
         for x, y, direction, elapsed in self.paw_impacts:
             frame = min(SLAM_IMPACT_FRAME_COUNT - 1, int(elapsed * SLAM_IMPACT_FPS))
             self._draw_fan(self.paw_impact, frame, x, y, direction, camera_x, camera_y)
@@ -945,7 +1103,7 @@ class Boss3:
         self._face(foot_x - self.x, foot_y - self.y)
         self.casting = "sky"
         self.cast_elapsed = 0.0
-        self.sky_cooldown = SKY_COOLDOWN
+        self.sky_cooldown = SKY_COOLDOWN * self.cooldown_rate
         self.sky_hidden = False
         self.sky_landing_spot = None
         self.sky_landed = False
@@ -1151,7 +1309,7 @@ class Boss3:
         distance = math.hypot(dx, dy)
         moved = False
         if distance > 0:
-            step = BOSS3_MOVE_SPEED * self.movement_scale * delta_time
+            step = self.move_speed * self.movement_scale * delta_time
             old_x, old_y = self.x, self.y
             self.x -= dx / distance * step
             self.y -= dy / distance * step
@@ -1171,7 +1329,7 @@ class Boss3:
         self._face(foot_x - self.x, foot_y - self.y)   # 몸 방향은 여기서 정하고 끝까지 고정
         self.casting = "breath"
         self.cast_elapsed = 0.0
-        self.breath_cooldown = BREATH_COOLDOWN
+        self.breath_cooldown = BREATH_COOLDOWN * self.cooldown_rate
         self.breath_facing = _FACING_ANGLE[self.direction]
         self.breath_origin = self.mouth_position("breath", 3)
         self.breath_angle = self._aim_breath(player)
@@ -1334,12 +1492,12 @@ class Boss3:
 
     def draw(self, camera_x=0, camera_y=0):
         scale = self.sprite_scale
+        if self.phase_shift is not None:
+            self._draw_phase_shift(camera_x, camera_y)
+            return
         if self.casting == "fireball":
             sprite = self.fireball_sprite
-            frame = min(
-                FIREBALL_CAST_FRAME_COUNT - 1,
-                int(self.cast_elapsed * FIREBALL_CAST_FPS),
-            )
+            frame = self._fireball_frame()
         elif self.casting == "breath":
             sprite = self.breath_sprite
             frame = self._breath_frames()[0]
@@ -1373,3 +1531,30 @@ class Boss3:
             FRAME_WIDTH * scale,
             FRAME_HEIGHT * scale,
         )
+
+    def _draw_phase_shift(self, camera_x, camera_y):
+        """변신: 몸이 떨리며 1페이즈 그림 위에 2페이즈(용암) 그림이 서서히 짙어짐, 그 뒤 2페이즈 대기 그림."""
+        scale = self.sprite_scale
+        t = self.phase_shift
+        frame = int(self.animation_time * IDLE_ANIMATION_FPS) % IDLE_FRAME_COUNT
+        shake = 0
+        if t < PHASE_SHIFT_FADE:
+            shake = PHASE_SHIFT_SHAKE * scale * (1 if int(t * 30) % 2 else -1)
+        args = (
+            frame * FRAME_WIDTH,
+            self.direction * FRAME_HEIGHT,
+            FRAME_WIDTH,
+            FRAME_HEIGHT,
+            self.x - camera_x + shake,
+            self.y + (FRAME_HEIGHT / 2 - FOOT_FROM_BOTTOM) * scale - camera_y,
+            FRAME_WIDTH * scale,
+            FRAME_HEIGHT * scale,
+        )
+        new = self.phase_sprites[2]["idle"]
+        if t < PHASE_SHIFT_FADE:
+            self.phase_sprites[1]["idle"].clip_draw(*args)
+            new.opacify(t / PHASE_SHIFT_FADE)
+            new.clip_draw(*args)
+            new.opacify(1.0)
+        else:
+            new.clip_draw(*args)
