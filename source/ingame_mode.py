@@ -185,6 +185,8 @@ class IngameMode(game_framework.Mode):
         self.god_font = pico2d.load_font(r"C:\Windows\Fonts\malgunbd.ttf", 26)
         self.held_map_keys = set()  # 누르고 있는 동안 맵이 반복해서 열리지 않게 기억
         self.cleared_bosses = list(saved.get("cleared_bosses", []))   # 깬 보스 이름 (저장됨)
+        # 보스 선택 화면에서 고를 수 있는 맵 (저장됨): 보스 1은 처음부터, 포털을 타고 넘어가면 다음 보스가 열림
+        self.unlocked = ["boss1"] + [m for m in saved.get("unlocked", []) if m != "boss1"]
         if self.demo:
             first_map = DEMO_MAP
         elif saved.get("map") in MAP_IMAGE_PATHS:
@@ -396,7 +398,8 @@ class IngameMode(game_framework.Mode):
         """사망 화면 버튼. 사망 중에는 플레이어 조작과 맵 선택(M)을 막는다."""
         result = self.game_over.handle_event(event)
         if result == "restart":
-            self.reset_map(self.current_map_id)  # 죽은 맵에서 처음부터 다시
+            from boss_select_mode import BossSelectMode   # 서로 불러오는 고리를 피하려고 여기서
+            game_framework.push_mode(BossSelectMode(self))   # 보스를 골라 처음부터 (열린 보스만)
         elif result == "upgrade":
             game_framework.push_mode(UpgradeMode(self))
         elif result == "main":
@@ -752,6 +755,9 @@ class IngameMode(game_framework.Mode):
                     self.ending_shown = True
                     game_framework.push_mode(EndingMode(self))   # 마지막 보스 다음은 엔딩
             elif not self.upgrade_after_portal:
+                if next_map not in self.unlocked:   # 포털을 타고 넘어가야 다음 보스가 열림
+                    self.unlocked.append(next_map)
+                    self.save_game()
                 # 보스1·2: 강화 창을 띄우고, 닫으면(U·ESC) 다음 스테이지로
                 self.upgrade_after_portal = True
                 game_framework.push_mode(UpgradeMode(self, on_close=lambda: self.reset_map(next_map)))
@@ -942,6 +948,7 @@ class IngameMode(game_framework.Mode):
             "special": self.special,
             "skills": [self.player.equipped_skill] if self.player.equipped_skill else [],
             "map": self.current_map_id,
+            "unlocked": list(self.unlocked),
         }
 
     def save_game(self):
