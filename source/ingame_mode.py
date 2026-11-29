@@ -52,10 +52,11 @@ from portal import Portal
 from skill_hud import DASH_ICON_X, BombHud, SkillHud
 from status_window import StatusWindow
 from upgrade_window import UpgradeWindow
-from window_modes import ExitConfirmMode, StatusMode, UpgradeMode
+from pause_mode import PauseMode
+from window_modes import StatusMode, UpgradeMode
 
 
-START_MAP = "boss2"  # 게임을 켜면 시작하는 맵 (보스2 테스트 중, 원래는 "boss1"). 다른 맵은 M 키로
+START_MAP = "boss1"  # 새로 시작하면 이 맵부터 (이어하기는 저장된 맵부터). 다른 맵은 M 키로
 CAMERA_ZOOM = 1.15
 # 보스2 맵은 경기장이 넓어서 맵(카메라)과 캐릭터 배율을 따로 둔다.
 # - BOSS2_CAMERA_ZOOM: 맵·기둥·바닥 범위·보스2 기획 거리 수치 배율 (작을수록 경기장이 더 넓게 보임)
@@ -365,7 +366,7 @@ class IngameMode(game_framework.Mode):
                 self.god_mode = not self.god_mode
                 self.player.god_mode = self.god_mode
         elif event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_ESCAPE:
-            game_framework.push_mode(ExitConfirmMode(self))   # 메인 화면으로 갈지 묻기
+            game_framework.push_mode(PauseMode(self))   # 일시 정지 메뉴 (재개·설정·포기·메인 화면으로)
         elif event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_c:
             game_framework.push_mode(StatusMode(self))
         elif self.game_over.active:
@@ -408,6 +409,11 @@ class IngameMode(game_framework.Mode):
             return
         ratio = getattr(boss3_module, "PHASE2_HP_RATIO", 0.5) if boss is self.boss3 else 0.5
         boss.hp = min(boss.max_hp, int(boss.max_hp * ratio) + PHASE2_TEST_MARGIN)
+
+    def give_up(self):
+        """일시 정지 메뉴 '포기': 이번 도전을 그만둠. 플레이어가 쓰러진 것과 같은 흐름
+        (쓰러지는 모션 -> 입힌 피해만큼 골드 적립·저장 -> 사망 화면에서 다시 시작·강화·메인으로)."""
+        self.player.hp = 0
 
     def add_cheat_gold(self):
         """개발용 F3: 골드 10만 추가하고 저장 (오른쪽 아래 골드가 올라가는 애니메이션)."""
