@@ -163,6 +163,55 @@ class BossHpBar(_ChipBar):
             )
 
 
+class StaminaBar:
+    """플레이어 체력 바 바로 위 얇은 스태미나 바 (체력 바 채움 칸과 같은 폭).
+
+    달리면 줄고 다시 차면 늘어남, 다 써서 지친 동안은 주황색으로 깜빡임 (Player.stamina / max_stamina / exhausted).
+    """
+    LEFT = PLAYER_POS[0] - 130 * SCALE // 2 + 17 * SCALE     # 체력 바 채움 칸 왼쪽
+    RIGHT = LEFT + 110 * SCALE
+    BOTTOM, TOP = 62, 72
+    BORDER = (16, 13, 20)
+    BACK = (44, 40, 52)
+    FILL = (120, 205, 95)
+    FILL_LIGHT = (175, 235, 140)
+    TIRED = (230, 130, 60)
+
+    TEXT_X = PLAYER_POS[0] + 130 * SCALE // 2 + 10    # 체력 숫자와 같은 줄 (바 오른쪽)
+    FONT_SIZE = 18
+
+    def __init__(self, player):
+        self.player = player
+        self.time = 0.0
+        self.font = pico2d.load_font(FONT_PATH, self.FONT_SIZE) if FONT_PATH else None
+
+    def update(self, delta_time):
+        self.time += delta_time
+
+    def draw(self):
+        player = self.player
+        left, right, bottom, top = self.LEFT, self.RIGHT, self.BOTTOM, self.TOP
+        pico2d.draw_rectangle(left - 3, bottom - 3, right + 3, top + 3, *self.BORDER, 255, True)
+        pico2d.draw_rectangle(left, bottom, right, top, *self.BACK, 255, True)
+        ratio = 0.0 if player.max_stamina <= 0 else max(0.0, min(1.0, player.stamina / player.max_stamina))
+        fill = left + round((right - left) * ratio)
+        if player.exhausted:
+            color = self.TIRED if int(self.time * 6) % 2 else self.BACK
+            # 지친 동안: 달릴 수 있게 되는 자리 표시
+            mark = left + round((right - left) * 0.3)
+            pico2d.draw_rectangle(mark - 1, bottom, mark + 1, top, *self.TIRED, 255, True)
+        else:
+            color = self.FILL
+        if fill > left:
+            pico2d.draw_rectangle(left, bottom, fill, top, *color, 255, True)
+            if not player.exhausted:
+                pico2d.draw_rectangle(left, top - 3, fill, top, *self.FILL_LIGHT, 255, True)   # 윗줄 밝게
+        if self.font:
+            text = f"{int(player.stamina)} / {int(player.max_stamina)}"
+            color = self.TIRED if player.exhausted else self.FILL_LIGHT
+            self.font.draw(self.TEXT_X, (bottom + top) / 2, text, color)
+
+
 class PlayerHpBar(_ChipBar):
     PREFIX = "player_hp"
     FRAME_WIDTH, FRAME_HEIGHT = 130, 12

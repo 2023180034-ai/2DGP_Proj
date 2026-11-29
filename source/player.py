@@ -46,6 +46,11 @@ DEATH_ANIMATION_FPS = 10
 DEATH_ANIMATION_DURATION = DEATH_FRAME_COUNT / DEATH_ANIMATION_FPS
 MOVE_SPEED = 300
 RUN_SPEED_MULTIPLIER = 1.3
+# 스태미나: 달리는 동안(Shift + 이동) 줄고, 안 달리면 잠깐 뒤부터 다시 참. 최대치 = 스태미나 능력치 (기본 50, 강화 +5)
+STAMINA_RUN_COST = 20.0  # 달릴 때 초당 소모 (기본 50이면 2.5초)
+STAMINA_REGEN = 15.0  # 초당 회복
+STAMINA_REGEN_DELAY = 0.6  # 달리기를 멈추고 이만큼 뒤부터 회복
+STAMINA_EXHAUST_RATIO = 0.3  # 다 쓰면 지쳐서 최대치의 이 비율만큼 찰 때까지 달릴 수 없음
 ATTACK_MOVE_SPEED_MULTIPLIER = 0.7
 ATTACK_DURATION = ATTACK_FRAME_COUNT / ATTACK_ANIMATION_FPS
 PLAYER_MAX_HP = 100
@@ -150,6 +155,9 @@ class Player:
         self.attack_key_held = False
         self.skill_key_held = False
         self.run_pressed = False
+        self.running = False  # 지금 실제로 달리는 중 (Shift + 이동, 스태미나가 있을 때)
+        self.stamina_rest = STAMINA_REGEN_DELAY  # 마지막으로 달린 뒤 지난 시간
+        self.exhausted = False  # 스태미나를 다 써서 지친 상태 (어느 정도 찰 때까지 못 달림)
         self.slots = dict(ps.DEFAULT_SLOTS)  # 스킬 칸 {"x": 이름, "c": 이름 또는 None} (ingame_mode가 저장된 칸으로 바꿔 끼움)
         self.animation_time = 0
         self.moving = False
@@ -235,7 +243,8 @@ class Player:
         self.hp = self.max_hp if refill else min(self.hp, self.max_hp)
         self.attack_damage = value('atk')
         self.attack_speed = value('atk_speed') / stat_value('atk_speed', 0)
-        self.stamina = value('stamina')  # 스태미나 시스템은 아직 없음 (값만 보관)
+        self.max_stamina = value('stamina')  # 달리면 줄어듦 (STAMINA_*)
+        self.stamina = self.max_stamina if refill else min(getattr(self, 'stamina', self.max_stamina), self.max_stamina)
         self.move_speed_multiplier = (
             value('move_speed') / stat_value('move_speed', 0)
         )
@@ -636,14 +645,16 @@ class Player:
                     self.direction = direction
 
             self.moving = dx != 0 or dy != 0
+            self.running = False
             if self.moving:
                 if self.attacking:
                     speed_multiplier = ATTACK_MOVE_SPEED_MULTIPLIER
                 elif self.casting:
                     speed_multiplier = 1  # 막기·브레스: 걸으며 씀 (달리기는 안 됨), 브레스 불은 보는 쪽으로
                 else:
+                    self.running = self.run_pressed and self.can_run
                     speed_multiplier = (
-                        RUN_SPEED_MULTIPLIER if self.run_pressed else 1
+                        RUN_SPEED_MULTIPLIER if self.running else 1
                     )
                 speed = (
                     MOVE_SPEED
@@ -654,6 +665,10 @@ class Player:
                 distance = speed * delta_time / math.hypot(dx, dy)
                 self.x += dx * distance
                 self.y += dy * distance
+
+        if self.rolling or self.skill_attacking or self.casting == "spread":
+            self.running = False
+        self._update_stamina(delta_time)
 
         if self.attacking:
             # 공격 속도가 오르면 공격 모션(과 판정 프레임)이 그만큼 빨리 진행된다.
@@ -676,6 +691,24 @@ class Player:
         self.clamp_to_world()
         self.animation_time += delta_time
         self._update_breath_stream(delta_time, start_x, start_y)
+
+    @property
+    def can_run(self):
+        return not self.exhausted and self.stamina > 0
+
+    def _update_stamina(self, delta_time):
+        """달리면 줄고, 멈추고 잠깐 뒤부터 다시 참. 다 쓰면 지쳐서 30% 찰 때까지 걷기만."""
+        if self.running:
+            self.stamina = max(0.0, self.stamina - STAMINA_RUN_COST * delta_time)
+            self.stamina_rest = 0.0
+            if self.stamina <= 0:
+                self.exhausted = True
+        else:
+            self.stamina_rest += delta_time
+            if self.stamina_rest >= STAMINA_REGEN_DELAY:
+                self.stamina = min(self.max_stamina, self.stamina + STAMINA_REGEN * delta_time)
+        if self.exhausted and self.stamina >= self.max_stamina * STAMINA_EXHAUST_RATIO:
+            self.exhausted = False
 
     def _update_breath_stream(self, delta_time, start_x, start_y):
         """불길 방향을 바라보는 쪽으로 돌리고, 입에서 불꽃 덩어리를 뿜음 (다 뿜은 뒤에도 남은 덩어리는 날아가며 사라짐)."""
@@ -790,7 +823,7 @@ class Player:
                 int(self.hurt_elapsed * HURT_ANIMATION_FPS),
                 HURT_FRAME_COUNT - 1,
             )
-        elif self.moving and self.run_pressed:
+        elif self.moving and self.running:
             sprite = self.run_sprite
             frame = int(self.animation_time * RUN_ANIMATION_FPS) % RUN_FRAME_COUNT
         elif self.moving:

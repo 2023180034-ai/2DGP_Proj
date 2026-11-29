@@ -28,7 +28,7 @@ BUTTON_TOP, BUTTON_H, BUTTON_GAP = 700, 84, 30
 INFO_LEFT = 970
 CONTROLS = [
     ("방향키", "이동"),
-    ("Shift", "달리기"),
+    ("Shift", "달리기 (스태미나 소모)"),
     ("Z", "공격 (꾹 누르면 계속)"),
     ("X", "스킬 칸 1"),
     ("C", "스킬 칸 2"),

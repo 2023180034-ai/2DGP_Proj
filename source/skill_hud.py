@@ -16,7 +16,7 @@ from skill_icon import N as ICON_SIZE, SCALE as ICON_SCALE, SkillIcon
 # 플레이어 체력 바(가운데 (215, 38), 화면 390x36) 왼쪽 끝에 맞추고 그 위에 올림
 HP_BAR_LEFT = 215 - 130 * 3 // 2
 HP_BAR_TOP = 38 + 12 * 3 // 2
-ICON_GAP = 14
+ICON_GAP = 32                        # 체력 바와 아이콘 사이 (스태미나 바가 들어감)
 ICON_HALF = ICON_SIZE * ICON_SCALE // 2
 SKILL_ICON_POS = (HP_BAR_LEFT + ICON_HALF, HP_BAR_TOP + ICON_GAP + ICON_HALF)
 ICON_SPACING = 34                    # 아이콘 사이 빈칸 (키캡이 모서리 밖으로 튀어나와도 겹치지 않게)

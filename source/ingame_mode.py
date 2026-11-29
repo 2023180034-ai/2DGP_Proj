@@ -33,7 +33,7 @@ import sound
 from game_over import GameOverUI
 from gold_display import GoldDisplay
 from hit_effect import HitEffect
-from hp_bar import BossHpBar, PlayerHpBar
+from hp_bar import BossHpBar, PlayerHpBar, StaminaBar
 from map_select_mode import MapSelectMode
 from pillar import HP as PILLAR_HITS, PILLAR_POSITIONS, Pillar
 from player import (
@@ -355,6 +355,7 @@ class IngameMode(game_framework.Mode):
         self.background = background
         self.boss = boss
         self.player_hp_bar = PlayerHpBar(self.player)
+        self.stamina_bar = StaminaBar(self.player)
         if boss is not None:
             self.boss_hp_bar = BossHpBar(boss, name="보스 1")
         elif self.boss2 is not None:
@@ -368,8 +369,9 @@ class IngameMode(game_framework.Mode):
         self.run_settled = False
         self.death_screen_wait = None
         self.game_over.stop()
-        for hud in self.slot_huds.values():
+        for slot, hud in self.slot_huds.items():
             hud.reset()
+            hud.update(self.slots.get(slot), 0.0)   # 첫 화면부터 칸에 넣은 스킬 아이콘
         self.material_message = None
         self.dash_hud.reset()
         self.bomb_hud.reset()
@@ -596,6 +598,7 @@ class IngameMode(game_framework.Mode):
         self.no_bomb_time = max(0.0, self.no_bomb_time - delta_time)
         self.bomb_hud.update(player.bombs, player.bomb_max)
         self.player_hp_bar.update(delta_time)
+        self.stamina_bar.update(delta_time)
         for slot, hud in self.slot_huds.items():
             name = self.slots.get(slot)
             hud.update(name, player.cooldown_of(name) if name else 0.0)
@@ -1275,6 +1278,7 @@ class IngameMode(game_framework.Mode):
         if self.demo or self.ending_shown or self.ui_hidden:
             return                     # 메인 화면 배경·엔딩 배경·보스 선택 뒤: UI 없음 (보스 체력바 이름 등)
         self.player_hp_bar.draw()
+        self.stamina_bar.draw()
         for hud in self.slot_huds.values():
             hud.draw()
         self.dash_hud.draw()
