@@ -30,10 +30,11 @@ CONTROLS = [
     ("방향키", "이동"),
     ("Shift", "달리기"),
     ("Z", "공격 (꾹 누르면 계속)"),
-    ("X", "스킬 (연속 베기)"),
+    ("X", "스킬 칸 1"),
+    ("C", "스킬 칸 2"),
     ("Space", "대쉬 (무적)"),
     ("D", "폭탄 던지기"),
-    ("C", "캐릭터 정보"),
+    ("N", "캐릭터 정보"),
 ]
 STAGE_NAMES = {"boss1": "보스 1 · 방패병", "boss2": "보스 2 · 궁수", "boss3": "보스 3 · 드래곤", "test": "테스트 맵"}
 
@@ -142,7 +143,7 @@ class PauseMode(game_framework.Mode):
             self.button_font.draw((b_left + b_right) / 2 - text_width(self.button_font, label) / 2,
                                   (b_bottom + b_top) / 2, label, color)
         # 오른쪽: 이번 도전
-        y = BUTTON_TOP - 20
+        y = BUTTON_TOP + 40
         self.head_font.draw(INFO_LEFT, y, "이번 도전", GOLD)
         y -= 48
         gold = int(ingame.run_damage * ingame.player.gold_rate)

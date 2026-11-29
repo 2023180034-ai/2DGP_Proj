@@ -6,6 +6,7 @@ import sound
 
 import direction as dirs
 from status_window import stat_value
+import player_skills as ps
 
 
 FRAME_WIDTH = 128  # 화면에서 차지하는 칸 크기 (맵 끝 위치 제한 계산용)
@@ -67,7 +68,6 @@ SLASH_SOUND = "knife_swish"  # sounds/ 폴더의 칼 휘두르는 소리 (볼륨
 _RUN_KEYS = {pico2d.SDLK_LSHIFT, pico2d.SDLK_RSHIFT}
 _ROLL_KEY = pico2d.SDLK_SPACE
 _ATTACK_KEY = pico2d.SDLK_z
-_SKILL_KEY = pico2d.SDLK_x
 _DIRECTION_KEYS = {
     pico2d.SDLK_DOWN: (0, -1, dirs.DOWN),
     pico2d.SDLK_RIGHT: (1, 0, dirs.RIGHT),
@@ -117,6 +117,13 @@ class Player:
         self.death_sprite = pico2d.load_image(
             str(SPRITE_DIRECTORY / "player_death.png")
         )
+        # 스킬 3종 (막기 · 스프레드 에로우 · 브레스, player_skills.py) - 강화 창에서 해방해 X·C 칸에 넣어 씀
+        self.cast_sprites = {
+            name: pico2d.load_image(str(SPRITE_DIRECTORY / f"player_{name}.png"))
+            for name in ("guard", "spread", "breath")
+        }
+        ps.SkillEffects.load()
+        sound.load(ps.BREATH_SOUND)
         # 칼 휘두르는 소리: Z는 판정이 시작되는 프레임에 한 번, X 연속베기는 베는 프레임마다
         sound.load(SLASH_SOUND)  # 미리 읽어 둠 (첫 공격 때 끊기지 않게)
         self.attack_sound_played = False
@@ -143,7 +150,7 @@ class Player:
         self.attack_key_held = False
         self.skill_key_held = False
         self.run_pressed = False
-        self.equipped_skill = "combo_slash"
+        self.slots = dict(ps.DEFAULT_SLOTS)  # 스킬 칸 {"x": 이름, "c": 이름 또는 None} (ingame_mode가 저장된 칸으로 바꿔 끼움)
         self.animation_time = 0
         self.moving = False
         self.rolling = False
@@ -162,6 +169,19 @@ class Player:
         self.skill_hit_count = 0
         self.skill_cooldown = 0.0  # 남은 스킬 쿨타임 (초)
         self.skill_denied = False  # 쿨타임 중에 스킬 키를 눌렀는지 (UI 흔들기용)
+        self.casting = None  # 쓰는 중인 스킬 ("guard" / "spread" / "breath"), 그동안 못 움직임
+        self.cast_elapsed = 0.0
+        self.cast_cooldowns = {"guard": 0.0, "spread": 0.0, "breath": 0.0}  # 남은 쿨타임 (초)
+        self.cast_denied = set()  # 쿨타임 중에 누른 스킬 (UI 흔들기용)
+        self.cast_keys_held = set()
+        self.guard_age = ps.GUARD_INVULNERABLE_TIME  # 막기를 쓰고 지난 시간 (무적·막)
+        self.spread_shots = 0  # 아직 쏘지 않은 스프레드 에로우 (ingame_mode가 화살을 만듦)
+        self.spread_fired = False
+        self.breath_ticks_done = 0  # 브레스 피해를 준 횟수
+        self.breath_ticks_due = 0  # 아직 처리하지 않은 브레스 피해 횟수 (ingame_mode가 가져감)
+        self.breath_channel = None
+        self.breath_stream = ps.BreathStream()  # 브레스 불길 (불꽃 덩어리들)
+        self.breath_angle = 0.0  # 불길 방향 (바라보는 쪽으로 천천히 돌아감)
         self.hurt_elapsed = HURT_DURATION  # 피격 모션이 지난 시간 (끝났으면 HURT_DURATION)
         self.death_elapsed = 0.0  # 사망 모션이 지난 시간
 
@@ -178,12 +198,12 @@ class Player:
                 self._start_attack()
         elif event.type == pico2d.SDL_KEYUP and event.key == _ATTACK_KEY:
             self.attack_key_held = False
-        elif event.type == pico2d.SDL_KEYDOWN and event.key == _SKILL_KEY:
-            if not self.skill_key_held:
-                self.skill_key_held = True
-                self._start_skill()
-        elif event.type == pico2d.SDL_KEYUP and event.key == _SKILL_KEY:
-            self.skill_key_held = False
+        elif event.type == pico2d.SDL_KEYDOWN and event.key in ps.SLOT_KEYS:
+            if event.key not in self.cast_keys_held:
+                self.cast_keys_held.add(event.key)
+                self._use_slot(ps.SLOT_KEYS[event.key])
+        elif event.type == pico2d.SDL_KEYUP and event.key in ps.SLOT_KEYS:
+            self.cast_keys_held.discard(event.key)
         elif event.type == pico2d.SDL_KEYDOWN and event.key in _RUN_KEYS:
             self.run_pressed = True
         elif event.type == pico2d.SDL_KEYUP and event.key in _RUN_KEYS:
@@ -200,6 +220,7 @@ class Player:
         self.roll_key_held = False
         self.attack_key_held = False
         self.skill_key_held = False
+        self.cast_keys_held.clear()
         self.run_pressed = False
 
     def apply_stats(self, levels, refill=True):
@@ -233,7 +254,11 @@ class Player:
 
     @property
     def is_invulnerable(self):
-        return self.rolling or self.dash_age < DASH_INVULNERABLE_TIME
+        return (
+            self.rolling
+            or self.dash_age < DASH_INVULNERABLE_TIME
+            or self.guard_age < ps.GUARD_INVULNERABLE_TIME  # 막기
+        )
 
     @property
     def is_dead(self):
@@ -362,7 +387,7 @@ class Player:
         self.attack_hit_applied = True
 
     def _start_roll(self):
-        if self.rolling or self.attacking or self.skill_attacking:
+        if self.rolling or self.attacking or self.skill_attacking or self.casting:
             return
         if self.dash_cooldown > 0:
             self.dash_denied = True
@@ -390,7 +415,7 @@ class Player:
         self.dash_cooldown = DASH_COOLDOWN
 
     def _start_attack(self):
-        if self.rolling or self.attacking or self.skill_attacking:
+        if self.rolling or self.attacking or self.skill_attacking or self.casting:
             return
 
         for key in self.pressed_keys:
@@ -404,15 +429,28 @@ class Player:
         self.attack_hit_applied = False
         self.attack_sound_played = False
 
+    def _use_slot(self, slot):
+        """X·C: 그 칸에 넣은 스킬을 씀 (빈 칸이면 아무 일 없음)."""
+        name = self.slots.get(slot)
+        if name == "combo_slash":
+            self._start_skill()
+        elif name is not None:
+            self._start_cast(name)
+
+    def cooldown_of(self, name):
+        """스킬 남은 쿨타임 (연속 베기는 따로)."""
+        return self.skill_cooldown if name == "combo_slash" else self.cast_cooldowns.get(name, 0.0)
+
     def _start_skill(self):
-        if self.equipped_skill is not None and self.skill_cooldown > 0:
+        """연속 베기."""
+        if self.skill_cooldown > 0:
             self.skill_denied = True
             return
         if (
-            self.equipped_skill is None
-            or self.rolling
+            self.rolling
             or self.attacking
             or self.skill_attacking
+            or self.casting
         ):
             return
 
@@ -427,6 +465,123 @@ class Player:
         self.skill_sound_count = 0
         self.skill_cooldown = SKILL_COOLDOWN
 
+    def _start_cast(self, name):
+        """막기 · 스프레드 에로우 · 브레스 (X·C 칸). 쿨타임 중이면 아이콘만 흔듦, 다른 행동 중엔 무시."""
+        if self.cast_cooldowns[name] > 0:
+            self.cast_denied.add(name)
+            return
+        if self.rolling or self.attacking or self.skill_attacking or self.casting:
+            return
+        for key in self.pressed_keys:
+            key_dx, key_dy, direction = _DIRECTION_KEYS[key]
+            if key_dx or key_dy:
+                self.direction = direction
+        self.casting = name
+        self.cast_elapsed = 0.0
+        self.moving = False
+        self.cast_cooldowns[name] = {
+            "guard": ps.GUARD_COOLDOWN,
+            "spread": ps.SPREAD_COOLDOWN,
+            "breath": ps.BREATH_COOLDOWN,
+        }[name]
+        if name == "guard":
+            self.guard_age = 0.0
+        elif name == "spread":
+            self.spread_fired = False
+        elif name == "breath":
+            self.breath_ticks_done = 0
+            dx, dy = dirs.VECTORS[self.direction]
+            self.breath_angle = math.atan2(dy, dx)
+
+    def consume_cast_denied(self):
+        denied = self.cast_denied
+        self.cast_denied = set()
+        return denied
+
+    def consume_spread_shots(self):
+        shots, self.spread_shots = self.spread_shots, 0
+        return shots
+
+    def consume_breath_ticks(self):
+        """(처리할 브레스 피해 횟수, 그중 기둥을 때리는 횟수)."""
+        due, self.breath_ticks_due = self.breath_ticks_due, 0
+        pillar = 0
+        for k in range(self.breath_ticks_done - due + 1, self.breath_ticks_done + 1):
+            if k % ps.BREATH_PILLAR_EVERY == 0:
+                pillar += 1
+        return due, pillar
+
+    @property
+    def spread_damage(self):
+        return max(1, int(self.attack_damage * ps.SPREAD_DAMAGE_RATIO))
+
+    @property
+    def breath_damage(self):
+        return max(1, int(self.attack_damage * ps.BREATH_DAMAGE_RATIO))
+
+    @property
+    def screen_scale(self):
+        return pico2d.get_canvas_height() / BASE_SCREEN_HEIGHT * self.world_scale
+
+    @property
+    def breathing_fire(self):
+        if self.casting != "breath":
+            return False
+        return 0 <= ps.breath_fire_time(self.cast_elapsed) < ps.BREATH_FIRE_TIME
+
+    def breath_cone(self):
+        """판정용 불길 원뿔 (바닥 좌표): (꼭짓점, 각도, 길이). 발 앞에서 바라보는 쪽으로."""
+        foot_x, foot_y = self.hitbox_center
+        dx, dy = dirs.VECTORS[self.direction]
+        origin = foot_x + dx * self.collision_radius * 0.5, foot_y + dy * self.collision_radius * 0.5
+        length = ps.FLAME_LENGTH * ps.FLAME_SCALE * self.screen_scale
+        return origin, self.breath_angle, length   # 그려지는 불길과 같은 방향 (돌 때 조금 늦게 따라감)
+
+    def mouth_position(self):
+        """그림에서 보이는 입 위치 (월드 좌표, 불길을 그리는 자리)."""
+        pixel = SPRITE_SCALE * self.screen_scale
+        mouth_x, mouth_y = ps.MOUTH[self.direction]
+        center_y = self.y - SPRITE_FOOT_SHIFT * self.screen_scale
+        return (
+            self.x + (mouth_x - SPRITE_CELL / 2) * pixel,
+            center_y + (SPRITE_CELL / 2 - mouth_y) * pixel,
+        )
+
+    def stop_breath_sound(self):
+        sound.stop(self.breath_channel, name=ps.BREATH_SOUND)
+        self.breath_channel = None
+
+    def _update_cast(self, delta_time):
+        name = self.casting
+        before = self.cast_elapsed
+        if name == "spread":
+            # 공격 속도가 오르면 스프레드 에로우도 빨라짐 (쿨타임은 그대로)
+            self.cast_elapsed += delta_time * self.attack_speed
+            if not self.spread_fired and self.cast_elapsed * ps.SPREAD_FPS >= ps.SPREAD_FIRE_FRAME:
+                self.spread_fired = True
+                self.spread_shots += 1
+                self._play_slash()
+            if self.cast_elapsed >= ps.SPREAD_FRAME_COUNT / ps.SPREAD_FPS:
+                self.casting = None
+        elif name == "guard":
+            self.cast_elapsed += delta_time
+            if self.cast_elapsed >= ps.GUARD_ROOT_TIME:
+                self.casting = None
+        elif name == "breath":
+            self.cast_elapsed += delta_time
+            fire_before = ps.breath_fire_time(before)
+            fire_now = ps.breath_fire_time(self.cast_elapsed)
+            if fire_before < 0 <= fire_now:
+                self.breath_channel = sound.play(ps.BREATH_SOUND)   # 불을 뿜기 시작
+            if fire_before < ps.BREATH_FIRE_TIME <= fire_now:
+                self.stop_breath_sound()
+            ticks = min(ps.BREATH_TICK_COUNT, max(0, int(fire_now / ps.BREATH_TICK + 1e-9)))
+            if ticks > self.breath_ticks_done:
+                self.breath_ticks_due += ticks - self.breath_ticks_done
+                self.breath_ticks_done = ticks
+            if self.cast_elapsed >= ps.BREATH_TOTAL_TIME:
+                self.casting = None
+
     def consume_dash_denied(self):
         denied = self.dash_denied
         self.dash_denied = False
@@ -439,14 +594,22 @@ class Player:
 
     def update(self, delta_time):
         if self.is_dead:
+            if self.casting is not None:
+                self.casting = None          # 쓰던 스킬은 끊김 (브레스 소리도)
+                self.stop_breath_sound()
             # 쓰러지는 모션만 진행 (움직이지 않음)
             self.death_elapsed = min(
                 self.death_elapsed + delta_time, DEATH_ANIMATION_DURATION
             )
+            self.breath_stream.update(delta_time, False, (0, 0), 0, self.screen_scale, (0, 0))
             return
+        start_x, start_y = self.x, self.y
         self.hurt_elapsed = min(self.hurt_elapsed + delta_time, HURT_DURATION)
         self.skill_cooldown = max(0.0, self.skill_cooldown - delta_time)
         self.dash_cooldown = max(0.0, self.dash_cooldown - delta_time)
+        for name in self.cast_cooldowns:
+            self.cast_cooldowns[name] = max(0.0, self.cast_cooldowns[name] - delta_time)
+        self.guard_age = min(self.guard_age + delta_time, ps.GUARD_INVULNERABLE_TIME)
         screen_scale = (
             pico2d.get_canvas_height() / BASE_SCREEN_HEIGHT * self.world_scale
         )
@@ -460,8 +623,8 @@ class Player:
             self.y += self.roll_dy * step
             if self.roll_elapsed >= DASH_DURATION - 1e-9:
                 self.rolling = False
-        elif self.skill_attacking:
-            self.moving = False  # X 연속베기 동안은 경직: 움직이지도, 방향을 바꾸지도 못함
+        elif self.skill_attacking or self.casting == "spread":
+            self.moving = False  # 연속 베기·스프레드 에로우 동안은 경직: 움직이지도, 방향을 바꾸지도 못함
         else:
             dx = 0
             dy = 0
@@ -476,6 +639,8 @@ class Player:
             if self.moving:
                 if self.attacking:
                     speed_multiplier = ATTACK_MOVE_SPEED_MULTIPLIER
+                elif self.casting:
+                    speed_multiplier = 1  # 막기·브레스: 걸으며 씀 (달리기는 안 됨), 브레스 불은 보는 쪽으로
                 else:
                     speed_multiplier = (
                         RUN_SPEED_MULTIPLIER if self.run_pressed else 1
@@ -504,10 +669,29 @@ class Player:
             if self.skill_elapsed >= SKILL_FRAME_COUNT / SKILL_ANIMATION_FPS:
                 self.skill_elapsed = SKILL_FRAME_COUNT / SKILL_ANIMATION_FPS
                 self.skill_attacking = False
+        if self.casting:
+            self._update_cast(delta_time)
         self._play_slash_sounds()
 
         self.clamp_to_world()
         self.animation_time += delta_time
+        self._update_breath_stream(delta_time, start_x, start_y)
+
+    def _update_breath_stream(self, delta_time, start_x, start_y):
+        """불길 방향을 바라보는 쪽으로 돌리고, 입에서 불꽃 덩어리를 뿜음 (다 뿜은 뒤에도 남은 덩어리는 날아가며 사라짐)."""
+        dx, dy = dirs.VECTORS[self.direction]
+        if self.casting == "breath":
+            self.breath_angle = ps.turn_toward(
+                self.breath_angle, math.atan2(dy, dx), ps.FLAME_TURN_SPEED * delta_time
+            )
+        if delta_time > 0:
+            velocity = ((self.x - start_x) / delta_time, (self.y - start_y) / delta_time)
+        else:
+            velocity = (0, 0)
+        self.breath_stream.update(
+            delta_time, self.breathing_fire, self.mouth_position(), self.breath_angle,
+            self.screen_scale, velocity,
+        )
 
     def _play_slash_sounds(self):
         """베는 프레임에 맞춰 휘두르는 소리를 낸다 (보스를 맞혔는지와 상관없이)."""
@@ -586,6 +770,14 @@ class Player:
                 int(self.skill_elapsed * SKILL_ANIMATION_FPS),
                 SKILL_FRAME_COUNT - 1,
             )
+        elif self.casting is not None and not (self.casting == "guard" and self.moving):
+            sprite = self.cast_sprites[self.casting]
+            if self.casting == "guard":
+                frame = ps.guard_frame(self.cast_elapsed)
+            elif self.casting == "spread":
+                frame = min(int(self.cast_elapsed * ps.SPREAD_FPS), ps.SPREAD_FRAME_COUNT - 1)
+            else:
+                frame, flame_frame = ps.breath_frames(self.cast_elapsed)
         elif self.attacking:
             sprite = self.walk_attack_sprite if self.moving else self.attack_sprite
             frame = min(
@@ -611,6 +803,10 @@ class Player:
         size = SPRITE_CELL * SPRITE_SCALE * screen_scale
         if self.rolling and not self.is_dead:
             self._draw_dash_ghosts(camera_x, camera_y, size, screen_scale)
+        pixel = SPRITE_SCALE * screen_scale
+        flame_behind = math.sin(self.breath_angle) > 0.5   # 위쪽으로 뿜으면 불길이 몸 뒤로
+        if flame_behind:
+            self.breath_stream.draw(pixel, camera_x, camera_y)
         sprite.clip_draw(
             frame * SPRITE_CELL,
             self.direction * SPRITE_CELL,
@@ -621,6 +817,14 @@ class Player:
             size,
             size,
         )
+        if not flame_behind:
+            self.breath_stream.draw(pixel, camera_x, camera_y)
+        barrier = None if self.is_dead else ps.barrier_frame(self.guard_age)
+        if barrier is not None:
+            ps.draw_barrier(
+                barrier, self.x, self.y - SPRITE_FOOT_SHIFT * screen_scale,
+                SPRITE_SCALE * screen_scale, camera_x, camera_y,
+            )
 
     def _draw_dash_ghosts(self, camera_x, camera_y, size, screen_scale):
         """대쉬 잔상: 출발점부터 지금 자리까지 보랏빛 그림자, 멈춰 서는 동안 옅어지며 사라짐."""

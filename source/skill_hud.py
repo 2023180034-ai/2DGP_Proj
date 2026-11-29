@@ -20,7 +20,8 @@ ICON_GAP = 14
 ICON_HALF = ICON_SIZE * ICON_SCALE // 2
 SKILL_ICON_POS = (HP_BAR_LEFT + ICON_HALF, HP_BAR_TOP + ICON_GAP + ICON_HALF)
 ICON_SPACING = 34                    # 아이콘 사이 빈칸 (키캡이 모서리 밖으로 튀어나와도 겹치지 않게)
-DASH_ICON_X = SKILL_ICON_POS[0] + ICON_HALF * 2 + ICON_SPACING   # 대쉬 아이콘 가운데 x
+SLOT2_ICON_X = SKILL_ICON_POS[0] + ICON_HALF * 2 + ICON_SPACING  # 두 번째 스킬 칸(C) 가운데 x
+DASH_ICON_X = SLOT2_ICON_X + ICON_HALF * 2 + ICON_SPACING         # 대쉬 아이콘 가운데 x
 BOMB_ICON_X = DASH_ICON_X + ICON_HALF * 2 + ICON_SPACING           # 폭탄 칸 가운데 x
 COUNT_GAP = 16                       # 폭탄 칸 위 '가진 수/최대' 글자까지
 COUNT_TEXT = (240, 232, 214)
@@ -96,6 +97,52 @@ class SkillHud:
         if self.font:
             text_x = (left + right) / 2 - text_w / 2      # 글자 폭을 재서 가운데 정렬
             self.font.draw(text_x, (bottom + top) / 2, self.key_label, KEY_TEXT)
+
+
+class SlotHud:
+    """스킬 칸 (X·C): 칸에 넣은 스킬 아이콘 + 쿨타임 + 키. 스킬을 바꾸면 그 스킬 아이콘으로, 빈 칸은 어두운 네모."""
+
+    EMPTY_FILL = (24, 22, 30)
+    EMPTY_BORDER = (90, 86, 96)
+
+    def __init__(self, key_label, x, icon_names, cooldowns):
+        """icon_names: {스킬: 아이콘 그림 이름}, cooldowns: {스킬: 쿨타임(초)}"""
+        self.key_label = key_label
+        self.x = x
+        self.huds = {
+            name: SkillHud(icon, cooldown=cooldowns[name], key_label=key_label, x=x)
+            for name, icon in icon_names.items()
+        }
+        self.name = None
+        self.key_hud = next(iter(self.huds.values()))   # 빈 칸일 때 키캡만 그리는 데 씀
+
+    def reset(self):
+        for hud in self.huds.values():
+            hud.reset()
+
+    def deny(self):
+        if self.name in self.huds:
+            self.huds[self.name].deny()
+
+    def update(self, name, cooldown_remaining):
+        if name != self.name and name in self.huds:
+            self.huds[name].reset()             # 칸을 바꿔 끼운 순간 번쩍이지 않게
+            self.huds[name].icon.remain = cooldown_remaining
+        self.name = name
+        if name in self.huds:
+            self.huds[name].update(cooldown_remaining)
+
+    def draw(self):
+        if self.name in self.huds:
+            self.huds[self.name].draw()
+            return
+        half = ICON_HALF
+        y = SKILL_ICON_POS[1]
+        pico2d.draw_rectangle(self.x - half, y - half, self.x + half, y + half, *self.EMPTY_FILL, 200, True)
+        for i in range(3):
+            pico2d.draw_rectangle(self.x - half + i, y - half + i, self.x + half - i, y + half - i,
+                                  *self.EMPTY_BORDER, 255, False)
+        self.key_hud._draw_key()
 
 
 class BombHud(SkillHud):

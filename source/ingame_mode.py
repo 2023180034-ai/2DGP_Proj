@@ -12,7 +12,7 @@ from boss import (
     BOSS1_SLAM_DAMAGE,
     Boss,
 )
-from boss2 import RAIN_TICK_DAMAGE, Boss2
+from boss2 import RAIN_TICK_DAMAGE, Arrow, Boss2
 import boss3 as boss3_module
 from boss3 import (
     BREATH_TICK_DAMAGE,
@@ -49,7 +49,8 @@ from heal_effect import HealEffect
 from item import KINDS as ITEM_KINDS, FieldItem
 from key_help import KeyHelp
 from portal import Portal
-from skill_hud import DASH_ICON_X, BombHud, SkillHud
+from skill_hud import DASH_ICON_X, SKILL_ICON_POS, SLOT2_ICON_X, BombHud, SkillHud, SlotHud
+import player_skills as ps
 from status_window import StatusWindow
 from upgrade_window import UpgradeWindow
 from pause_mode import PauseMode
@@ -134,6 +135,8 @@ ITEM_DROP_DISTANCE = (150, 450)      # 플레이어 발에서 떨어지는 자�
 ITEM_SPOT_TRIES = 40                 # 벽·장애물이 아닌 자리를 찾을 때 시도 횟수
 HEAL_AMOUNT = 50                     # 회복 물약: 체력 회복량 (최대 체력을 넘지 않음)
 BOMB_KEY = pico2d.SDLK_d             # 폭탄 던지기
+STATUS_KEY = pico2d.SDLK_n           # 캐릭터 정보 창 (C는 두 번째 스킬 칸)
+MATERIAL_MESSAGE_TIME = 3.0          # 보스를 잡으면 '○○ 획득!'을 보여 주는 시간
 BOMB_EXPLOSION_SOUND = "shield_slam"   # 폭탄이 터질 때 (묵직한 쾅)
 NO_BOMB_TEXT = "폭탄이 없습니다!"
 NO_BOMB_TIME = 1.2                   # 화면 가운데 안내가 보이는 시간 (마지막 0.4초 동안 흐려짐)
@@ -172,11 +175,27 @@ class IngameMode(game_framework.Mode):
         saved = self.load or {}
         self.gold_ui = GoldDisplay(gold=int(saved.get("gold", 0)))
         self.levels = {key: int(level) for key, level in saved.get("levels", {}).items()}
-        self.special = int(saved.get("special", 0))
+        # 보스 재화 (보스를 잡을 때마다 1개) · 해방한 스킬 · 스킬 칸 (X·C) - 모두 저장됨
+        saved_materials = saved.get("materials", {})
+        self.materials = {key: int(saved_materials.get(key, 0)) for key in ps.MATERIALS}
+        self.unlocked_skills = ["combo_slash"] + [
+            name for name in saved.get("skills", []) if name in ps.UNLOCK_COSTS
+        ]
+        saved_slots = saved.get("slots", ps.DEFAULT_SLOTS)
+        self.slots = {
+            slot: saved_slots.get(slot) if saved_slots.get(slot) in self.unlocked_skills else None
+            for slot in ("x", "c")
+        }
+        self.material_message = None    # (글자, 남은 시간): 보스를 잡으면 '방패병의 방패 획득!'
         self.status_window = StatusWindow()
         self.upgrade_window = UpgradeWindow()
         self.game_over = GameOverUI()
-        self.skill_hud = SkillHud("slash", cooldown=SKILL_COOLDOWN, key_label="X")
+        slot_cooldowns = {"combo_slash": SKILL_COOLDOWN, "guard": ps.GUARD_COOLDOWN,
+                          "spread": ps.SPREAD_COOLDOWN, "breath": ps.BREATH_COOLDOWN}
+        self.slot_huds = {
+            slot: SlotHud(ps.SLOT_LABELS[slot], x, ps.SKILL_ICONS, slot_cooldowns)
+            for slot, x in (("x", SKILL_ICON_POS[0]), ("c", SLOT2_ICON_X))
+        }
         self.dash_hud = SkillHud("dash", cooldown=DASH_COOLDOWN, key_label="Space", x=DASH_ICON_X)
         self.bomb_hud = BombHud()
         self.message_font = pico2d.load_font(r"C:\Windows\Fonts\malgunbd.ttf", NO_BOMB_FONT_SIZE)
@@ -244,8 +263,10 @@ class IngameMode(game_framework.Mode):
         self.items = []                 # 필드에 떨어진 아이템 (FieldItem)
         self.portal = None              # 보스를 잡으면 나타나는 다음 스테이지 포털
         self.ending_shown = False       # 보스3 포털을 타고 엔딩 화면을 띄웠는지
+        self.ui_hidden = False          # 보스 선택 화면이 떠 있는 동안 뒤의 게임 UI를 숨김
         self.upgrade_after_portal = False   # 보스1·2 포털을 타고 강화 창을 띄웠는지
         self.bombs = []                 # 던진 폭탄 (날아가는 중·터지는 중, ThrownBomb)
+        self.player_arrows = []         # 플레이어 스프레드 에로우 화살 (boss2.Arrow)
         self.heal_effects = []          # 물약 회복 이펙트 (HealEffect)
         self.no_bomb_time = 0.0         # '폭탄이 없습니다!' 남은 시간
         self.item_timer = random.uniform(*ITEM_DROP_INTERVAL)   # 다음 아이템까지 남은 시간
@@ -322,6 +343,7 @@ class IngameMode(game_framework.Mode):
             )
         self.player.apply_stats(self.levels)
         self.player.god_mode = getattr(self, "god_mode", False)
+        self.player.slots = self.slots      # 강화 창에서 칸을 바꾸면 바로 반영
         self.camera = Camera(
             world_width,
             world_height,
@@ -346,7 +368,9 @@ class IngameMode(game_framework.Mode):
         self.run_settled = False
         self.death_screen_wait = None
         self.game_over.stop()
-        self.skill_hud.reset()
+        for hud in self.slot_huds.values():
+            hud.reset()
+        self.material_message = None
         self.dash_hud.reset()
         self.bomb_hud.reset()
 
@@ -357,6 +381,11 @@ class IngameMode(game_framework.Mode):
             pass                        # F1: 개발용 키 설명 열기/닫기
         elif event.type == pico2d.SDL_KEYDOWN and event.key == CHEAT_GOLD_KEY:
             self.add_cheat_gold()
+        elif event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_F7:
+            if not self.demo:               # 개발용: 보스 재화 1개씩
+                for key in ps.MATERIALS:
+                    self.materials[key] += 1
+                self.save_game()
         elif event.type == pico2d.SDL_KEYDOWN and event.key == PHASE2_TEST_KEY:
             self._set_boss_near_phase2()
         elif event.type == pico2d.SDL_KEYDOWN and event.key == LOW_HP_TEST_KEY:
@@ -369,7 +398,7 @@ class IngameMode(game_framework.Mode):
                 self.player.god_mode = self.god_mode
         elif event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_ESCAPE:
             game_framework.push_mode(PauseMode(self))   # 일시 정지 메뉴 (재개·설정·포기·메인 화면으로)
-        elif event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_c:
+        elif event.type == pico2d.SDL_KEYDOWN and event.key == STATUS_KEY:
             game_framework.push_mode(StatusMode(self))
         elif self.game_over.active:
             self._handle_game_over_event(event)
@@ -389,8 +418,12 @@ class IngameMode(game_framework.Mode):
             pass                        # 포털에 들어가는 중엔 조작 없음
         elif not self.player.is_dead:
             self.player.handle_event(event)
+            denied = self.player.consume_cast_denied()
             if self.player.consume_skill_denied():
-                self.skill_hud.deny()
+                denied.add("combo_slash")
+            for slot, hud in self.slot_huds.items():
+                if self.slots.get(slot) in denied:
+                    hud.deny()
             if self.player.consume_dash_denied():
                 self.dash_hud.deny()
 
@@ -514,6 +547,7 @@ class IngameMode(game_framework.Mode):
             )
             if not boss.is_dead:
                 self._apply_boss_attacks(boss, player)
+        self._update_player_skills(player, delta_time)
 
         if self.demo:
             # 데모: 플레이어는 보이지 않고 죽지 않는다. 카메라는 드래곤을 따라감
@@ -562,8 +596,13 @@ class IngameMode(game_framework.Mode):
         self.no_bomb_time = max(0.0, self.no_bomb_time - delta_time)
         self.bomb_hud.update(player.bombs, player.bomb_max)
         self.player_hp_bar.update(delta_time)
-        self.skill_hud.update(player.skill_cooldown)
+        for slot, hud in self.slot_huds.items():
+            name = self.slots.get(slot)
+            hud.update(name, player.cooldown_of(name) if name else 0.0)
         self.dash_hud.update(player.dash_cooldown)
+        if self.material_message is not None:
+            text, left = self.material_message
+            self.material_message = (text, left - delta_time) if left > delta_time else None
         self.gold_ui.update()
         self.camera.follow(player.x, player.y, delta_time)
 
@@ -637,7 +676,7 @@ class IngameMode(game_framework.Mode):
     def _throw_bomb(self):
         """D 키: 폭탄이 있으면 바라보는 쪽으로 던짐, 없으면 화면 가운데 안내. 연속 베기(경직)·대쉬 중엔 안 됨."""
         player = self.player
-        if player.skill_attacking or player.rolling:
+        if player.skill_attacking or player.rolling or player.casting:
             return
         if player.bombs <= 0:
             self.no_bomb_time = NO_BOMB_TIME
@@ -692,13 +731,87 @@ class IngameMode(game_framework.Mode):
                 pillar.hit(PILLAR_HITS)     # 폭탄은 한 방에 부서짐
                 self.hit_effects.append(HitEffect(min(max(x, left), right), min(max(y, bottom), top) + body_offset, kind="stone"))
 
-    def _draw_center_message(self, text, alpha):
+    # ---------- 플레이어 스킬 (S 스프레드 에로우 화살, F 브레스 피해) ----------
+    def _skill_targets(self):
+        return [b for b in (self.boss, self.boss2, self.boss3)
+                if b is not None and not b.is_dead and not b.is_airborne]
+
+    def _boss_foot_circle(self, boss, body_offset):
+        """보스2는 발 위치, 보스1은 몸 가운데를 발 높이로 내린 원 (바닥 좌표)."""
+        if hasattr(boss, "foot_position"):
+            x, y = boss.foot_position
+        else:
+            x, y = boss.x, boss.y - body_offset
+        return x, y, boss.collision_radius
+
+    def _update_player_skills(self, player, delta_time):
+        body_offset = player.y - player.hitbox_center[1]
+        targets = self._skill_targets()
+        for _ in range(player.consume_spread_shots()):
+            self._fire_player_spread(player, body_offset)
+        for arrow in self.player_arrows:
+            was_alive = arrow.alive
+            arrow.update(delta_time)
+            if was_alive and not arrow.alive:
+                for pillar in self.pillars:     # 기둥에 박힘: 한 대
+                    left, bottom, right, top = pillar.get_bb()
+                    if pillar.alive and left <= arrow.x <= right and bottom <= arrow.y <= top:
+                        pillar.hit(1)
+                        self.hit_effects.append(HitEffect(arrow.x, arrow.y + body_offset, kind="stone"))
+                        break
+                continue
+            for boss in targets:
+                if hasattr(boss, "hurt_box"):
+                    left, bottom, right, top = boss.hurt_box()
+                    hit = arrow.hits(min(max(arrow.x, left), right), min(max(arrow.y, bottom), top), 0)
+                else:
+                    hit = arrow.hits(*self._boss_foot_circle(boss, body_offset))
+                if hit:
+                    arrow.alive = False
+                    self._damage_boss(boss, arrow.damage)
+                    break
+        self.player_arrows = [arrow for arrow in self.player_arrows if arrow.alive]
+
+        ticks, pillar_hits = player.consume_breath_ticks()
+        if ticks:
+            origin, angle, length = player.breath_cone()
+            for boss in targets:
+                if hasattr(boss, "hurt_box"):
+                    hit = ps.cone_hits_box(origin, angle, length, boss.hurt_box())
+                else:
+                    hit = ps.cone_hits_circle(origin, angle, length, *self._boss_foot_circle(boss, body_offset))
+                if hit:
+                    self._damage_boss(boss, player.breath_damage * ticks)
+            for pillar in self.pillars if pillar_hits else ():
+                if pillar.alive and ps.cone_hits_box(origin, angle, length, pillar.get_bb()):
+                    pillar.hit(pillar_hits)
+                    self._add_pillar_hit_effect(pillar)
+
+    def _fire_player_spread(self, player, body_offset):
+        """바라보는 쪽으로 부채꼴 화살 (보스2 화살 그림을 작게)."""
+        foot_x, foot_y = player.hitbox_center
+        dx, dy = dirs.VECTORS[player.direction]
+        base = math.atan2(dy, dx)
+        step = math.radians(ps.SPREAD_TOTAL_ANGLE) / (ps.SPREAD_ARROW_COUNT - 1)
+        middle = (ps.SPREAD_ARROW_COUNT - 1) / 2
+        scale = player.screen_scale * ps.SPREAD_ARROW_SCALE
+        start_x = foot_x + dx * player.collision_radius
+        start_y = foot_y + dy * player.collision_radius
+        for k in range(ps.SPREAD_ARROW_COUNT):
+            self.player_arrows.append(Arrow(
+                start_x, start_y, base + (k - middle) * step, player.spread_damage, scale,
+                body_offset, body_offset,
+                obstacles=self.pillars, floor_bounds=player.floor_bounds,
+                speed=ps.SPREAD_ARROW_SPEED, max_distance=ps.SPREAD_ARROW_RANGE,
+            ))
+
+    def _draw_center_message(self, text, alpha, y_offset=120):
         """화면 가운데 안내 글자 (검은 테두리 + 흰 글자, alpha로 흐려짐)."""
         font = self.message_font
         width, height = pico2d.pico2d.c_int(), pico2d.pico2d.c_int()
         pico2d.pico2d.TTF_SizeUTF8(font.font, text.encode("utf-8"), width, height)
         x = pico2d.get_canvas_width() / 2 - width.value / 2
-        y = pico2d.get_canvas_height() / 2 + 120
+        y = pico2d.get_canvas_height() / 2 + y_offset
         shade = round(255 * alpha)
         for ox, oy in ((-2, 0), (2, 0), (0, -2), (0, 2), (2, -2)):
             font.draw(x + ox, y + oy, text, (0, 0, 0))
@@ -937,6 +1050,10 @@ class IngameMode(game_framework.Mode):
         name = BOSS_NAMES.get(self.current_map_id)
         if active_boss is not None and active_boss.is_dead and name not in self.cleared_bosses:
             self.cleared_bosses.append(name)
+        material = ps.BOSS_MATERIALS.get(self.current_map_id)
+        if active_boss is not None and active_boss.is_dead and material is not None:
+            self.materials[material] += 1          # 보스를 잡을 때마다 그 보스 재화 1개
+            self.material_message = (f"{ps.MATERIAL_NAMES[material]} 획득!", MATERIAL_MESSAGE_TIME)
         self.save_game()                # 사망·보스 처치: 번 골드와 깬 보스까지 저장
 
     def save_data(self):
@@ -945,8 +1062,10 @@ class IngameMode(game_framework.Mode):
             "cleared_bosses": list(self.cleared_bosses),
             "levels": dict(self.levels),
             "gold": int(self.gold_ui.gold),
-            "special": self.special,
-            "skills": [self.player.equipped_skill] if self.player.equipped_skill else [],
+            "special": sum(self.materials.values()),
+            "materials": dict(self.materials),
+            "slots": dict(self.slots),
+            "skills": list(self.unlocked_skills),
             "map": self.current_map_id,
             "unlocked": list(self.unlocked),
         }
@@ -1143,6 +1262,8 @@ class IngameMode(game_framework.Mode):
             self.boss3.draw_air_effects(self.camera.x, self.camera.y)
         for bomb in self.bombs:         # 던진 폭탄·폭발: 캐릭터 위
             bomb.draw(self.camera.x, self.camera.y)
+        for arrow in self.player_arrows:
+            arrow.draw(self.camera.x, self.camera.y)
         for effect in self.heal_effects:
             effect.draw(self.camera.x, self.camera.y)
         camera_x, camera_y = self.camera.x, self.camera.y
@@ -1151,12 +1272,16 @@ class IngameMode(game_framework.Mode):
         )
         for effect in self.hit_effects:
             effect.draw()
-        if self.demo or self.ending_shown:
-            return                     # 메인 화면 배경·엔딩 배경: UI 없음
+        if self.demo or self.ending_shown or self.ui_hidden:
+            return                     # 메인 화면 배경·엔딩 배경·보스 선택 뒤: UI 없음 (보스 체력바 이름 등)
         self.player_hp_bar.draw()
-        self.skill_hud.draw()
+        for hud in self.slot_huds.values():
+            hud.draw()
         self.dash_hud.draw()
         self.bomb_hud.draw()
+        if self.material_message is not None:
+            text, left = self.material_message
+            self._draw_center_message(text, min(1.0, left / 0.5), y_offset=220)
         if self.god_mode:               # 왼쪽 위: 무적 모드 표시
             for ox, oy in ((-2, 0), (2, 0), (0, -2), (0, 2)):
                 self.god_font.draw(24 + ox, pico2d.get_canvas_height() - 40 + oy, GOD_MODE_TEXT, (0, 0, 0))
