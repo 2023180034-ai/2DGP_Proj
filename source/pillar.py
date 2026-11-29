@@ -25,7 +25,7 @@ import game_framework
 
 IMAGE_DIR = str(Path(__file__).resolve().parent.parent / 'sprites' / 'map') + '/'
 SCALE = 3
-HP = 10                          # 기둥 내구: 맞은 횟수로 셈 (공격 10번에 부서짐, 폭탄은 한 방에 HP만큼). 1/3씩 잃을 때마다 금이 커짐
+HP = 5                           # 기둥 내구: 맞은 횟수로 셈 (공격 5번에 부서짐, 폭탄은 한 방에 HP만큼). 1/3씩 잃을 때마다 금이 커짐
 HP_BAR_TIME = 7.0                 # 마지막으로 맞은 뒤 체력바가 보이는 시간 (초)
 HP_BAR_WIDTH, HP_BAR_HEIGHT = 132, 14  # 체력바 크기 (기획 px, 기둥 머리 폭과 비슷하게)
 HP_BAR_BOTTOM = 96 * SCALE        # 바닥에서 체력바 아래까지 높이 (기둥 머리 바로 위)

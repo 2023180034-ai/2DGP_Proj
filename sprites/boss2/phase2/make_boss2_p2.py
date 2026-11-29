@@ -1,8 +1,12 @@
 """보스2(궁수) 2페이즈 그림 만들기
 - 모든 동작 시트를 '핏빛 궁수'로 색 바꾸기: 초록 망토 -> 검붉은 망토, 눈 -> 붉게 빛남, 붉은 장식 더 밝게
   (원본 그림의 색 20여 개를 표로 1:1로 바꿈 -> 칸 배치·프레임 수는 원본과 같음)
-- boss2_summon_p2.png: 기둥 소환(변신) 동작 12프레임, 레인 샤워 동작으로 활을 하늘로 들고
-  색이 1페이즈 -> 2페이즈로 서서히 바뀌며 붉은 기운이 몸을 감싸다가 7프레임에 하늘로 한 발 (이때 기둥이 솟아오름)
+- boss2_summon_p2.png: 2페이즈 변신 동작 12프레임, 레인 샤워 동작으로 활을 하늘로 들고
+  색이 1페이즈 -> 2페이즈로 서서히 바뀌며 붉은 기운이 몸을 감싸다가 7프레임에 하늘로 한 발
+- boss2_pillar_call_p2.png: 기둥 스킬에서 기둥을 부르는 동작 12프레임 (변신 동작과 같고 처음부터 2페이즈 색)
+- boss2_fall_p2.png: 기둥이 부서져 떨어지는 동작 10프레임
+  0~3 공중에서 몸이 뒤로 넘어가며 기욺(백스텝 공중 프레임을 0 -> 85도 돌림) / 4~7 바닥에 누움(대기 프레임을 90도)
+  / 8~9 일어남(백스텝 착지 프레임). 넘어지는 쪽: 아래·오른쪽을 볼 때 화면 왼쪽, 위·왼쪽을 볼 때 오른쪽
 실행: python make_boss2_p2.py <sprites/boss2 폴더> <출력 폴더 (sprites/boss2/phase2)>
 """
 import os, struct, sys, zlib
@@ -123,3 +127,86 @@ for row in (3, 1):
         prev.append(line); prev.append(line)
 save(os.path.join(OUT, 'summon_preview.png'), prev)
 print('ok')
+
+# ---------- 기둥 부르기 (처음부터 2페이즈 색) ----------
+sheet_rows = []
+for row in range(4):
+    cells = []
+    for k, (f, t, aura) in enumerate(FRAMES):
+        c = [[recolor(px, 1.0) for px in r] for r in cell(rain, f, row)]
+        cells.append(with_aura(c, max(aura, 0.2), k))
+    for y in range(CELL):
+        sheet_rows.append([px for c in cells for px in c[y]])
+save(os.path.join(OUT, 'boss2_pillar_call_p2.png'), sheet_rows)
+
+# ---------- 기둥에서 떨어짐 ----------
+import math
+INK = (10, 9, 12, 255)
+FOOT = (64, 118)
+_, _, idle = load(os.path.join(SRC, 'boss2_idle.png'))
+_, _, back = load(os.path.join(SRC, 'boss2_backstep.png'))
+
+
+def rotate(c, deg, sign):
+    """몸 가운데(64, 74)를 축으로 돌린 뒤, 가로 가운데·발밑(118)이 바닥에 오게 옮김 (칸 밖으로 잘리지 않게).
+    sign +1 = 머리가 화면 왼쪽으로. 빈칸 메우고 윤곽선 다시."""
+    if deg == 0:
+        return [list(r) for r in c]
+    a = math.radians(deg) * sign
+    ca, sa = math.cos(a), math.sin(a)
+    px, py = 64, 74
+    out = [[(0, 0, 0, 0)] * CELL for _ in range(CELL)]
+    for y in range(CELL):
+        for x in range(CELL):
+            rx, ry = x - px, y - py
+            sx, sy = round(px + rx * ca - ry * sa), round(py + rx * sa + ry * ca)
+            if 0 <= sx < CELL and 0 <= sy < CELL and c[sy][sx][3] >= 200:
+                out[y][x] = c[sy][sx]
+    filled = lambda x, y: 0 <= x < CELL and 0 <= y < CELL and out[y][x][3] >= 200
+    for y in range(CELL):
+        for x in range(CELL):
+            if not filled(x, y):
+                n = [out[y + b][x + a2] for a2, b in ((1, 0), (-1, 0), (0, 1), (0, -1)) if filled(x + a2, y + b)]
+                if len(n) >= 3:
+                    out[y][x] = max(set(n), key=n.count)
+    for y in range(CELL):
+        for x in range(CELL):
+            if not filled(x, y) and any(filled(x + a2, y + b) and out[y + b][x + a2] != INK
+                                        for a2, b in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                out[y][x] = INK
+    pts = [(x, y) for y in range(CELL) for x in range(CELL) if out[y][x][3]]
+    dx = 64 - (min(p[0] for p in pts) + max(p[0] for p in pts)) // 2
+    dy = FOOT[1] + 1 - max(p[1] for p in pts)
+    moved = [[(0, 0, 0, 0)] * CELL for _ in range(CELL)]
+    for x, y in pts:
+        if 0 <= x + dx < CELL and 0 <= y + dy < CELL:
+            moved[y + dy][x + dx] = out[y][x]
+    return moved
+
+
+# (시트, 프레임, 기울기)
+FALL = [(back, 2, 0), (back, 3, 25), (back, 4, 55), (back, 5, 85),
+        (idle, 0, 90), (idle, 1, 90), (idle, 2, 90), (idle, 3, 90),
+        (back, 6, 0), (back, 7, 0)]
+SIGN = {0: 1, 1: -1, 2: 1, 3: -1}      # 시트 줄(위에서부터 위·오른쪽·왼쪽·아래) -> 넘어지는 쪽
+sheet_rows = []
+for row in range(4):
+    sign = {0: -1, 1: 1, 2: -1, 3: 1}[row]   # 위(0)·왼쪽(2)은 오른쪽으로, 오른쪽(1)·아래(3)는 왼쪽으로
+    cells = []
+    for sheet, f, deg in FALL:
+        c = [[recolor(px, 1.0) for px in r] for r in cell(sheet, f, row)]
+        cells.append(rotate(c, deg, sign))
+    for y in range(CELL):
+        sheet_rows.append([px for c in cells for px in c[y]])
+save(os.path.join(OUT, 'boss2_fall_p2.png'), sheet_rows)
+prev = []
+for row in (3, 1, 2, 0):
+    for y in range(row * CELL + 20, row * CELL + 124):
+        line = []
+        for x in range(len(sheet_rows[0])):
+            c = sheet_rows[y][x]
+            a = c[3] / 255
+            line += [tuple(round(BG[i] * (1 - a) + c[i] * a) for i in range(3)) + (255,)] * 2
+        prev.append(line); prev.append(line)
+save(os.path.join(OUT, 'fall_preview.png'), prev)
+print('fall ok')

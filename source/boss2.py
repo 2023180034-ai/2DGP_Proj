@@ -115,7 +115,7 @@ SNIPE_FIRE_FPS = 16              # 4프레임 = 0.25초
 # 플레이어가 가까이 오면: 웅크림 0.2초(예고) -> 플레이어 반대쪽으로 도약 0.4초(200px) -> 착지 0.2초
 # 이동 기술이라 "기술 중 멈춤" 규칙의 예외이고, 패턴 사이 4초 공백과 상관없이 발동한다.
 BACKSTEP_TRIGGER_RANGE = 400     # 발 <-> 발 거리가 이보다 가까우면 발동 (기획 px, 임시)
-BACKSTEP_DISTANCE = 200          # 도약 거리 (기획 px)
+BACKSTEP_DISTANCE = 400          # 도약 거리 (기획 px, 기획서 200의 2배)
 BACKSTEP_COOLDOWN = 15.0
 BACKSTEP_FIRST_DELAY = 3.0       # 보스2 맵에 들어오고 첫 사용 가능까지 (임시)
 BACKSTEP_FRAME_COUNT = 8         # boss2_backstep.png: 0~1 웅크림 / 2~5 공중 / 6~7 착지
@@ -147,7 +147,7 @@ SPRITE_DIRECTORY = Path(__file__).resolve().parent.parent / "sprites" / "boss2"
 # ---------------- 2페이즈 (체력 절반 이하) ----------------
 # 체력이 절반 이하가 되면, 쓰던 기술이 끝나는 대로 그 자리에서 기둥 소환 동작 (boss2_summon_p2.png 12프레임):
 #   0~2 활을 하늘로 들어 올림 -> 3~6 색이 핏빛으로 바뀌며 붉은 기운이 몸을 감쌈
-#   -> 7 하늘로 한 발 (이때 맵에 기둥 12개가 솟아오름, ingame_mode가 pillars_called를 보고 소환) -> 8~11 활을 내림
+#   -> 7 하늘로 한 발 ('쾅') -> 8~11 활을 내림. 기둥은 이때 나오지 않고 기둥 스킬에서 소환
 # 소환하는 동안은 맞지 않음. 그 뒤로는 모든 동작이 2페이즈 그림 (sprites/boss2/phase2/*_p2.png, 색만 바뀐 같은 칸 배치)
 PHASE2_HP_RATIO = 0.5
 SUMMON_FRAME_COUNT = 12
@@ -163,6 +163,31 @@ SPREAD_VOLLEYS_P2 = 3            # 스프레드 애로우를 연달아 세 번 (
 SNIPE_FINAL_CHARGE = 1.7         # 스나이핑 3발 뒤 4발째: 1.7초 차징(선이 따라다님) + 0.3초 고정 = 약 2초
 SNIPE_FINAL_DAMAGE = int(SNIPE_DAMAGES[-1] * 1.5)   # 3발째 피해의 1.5배 (180, 여기에 2페이즈 1.4배)
 BACKSTEP_COOLDOWN_P2 = 7.5
+
+# ---------------- 스킬 5. 기둥 (2페이즈만) ----------------
+# 기둥 부르기 동작(boss2_pillar_call_p2.png 12프레임, 7프레임에 하늘로 쏘면 맵의 기둥 12개가 솟아오름, 부서진 기둥은 새로)
+# -> 기둥이 다 솟으면 무작위 기둥 위로 텔레포트 -> 기둥 위에서 레인 샤워를 계속 씀 (끝나면 1초 뒤 다시)
+# -> 7초마다 남은 다른 기둥으로 텔레포트 (남은 기둥이 없으면 그대로)
+# -> 서 있던 기둥이 부서지면(공격 5번 또는 폭탄) 넘어지며 떨어짐(boss2_fall_p2.png) -> 땅에 닿을 때 2000 피해 -> 누워 있다 일어남
+# 기둥 위에 있는 동안은 공중 판정(플레이어 공격·폭탄·몸 충돌 없음). 쿨타임 60초 (시작할 때부터)
+PILLAR_COOLDOWN = 60.0
+PILLAR_FIRST_DELAY_P2 = 5.0      # 2페이즈가 되고 첫 사용까지
+PILLAR_CALL_FRAME_COUNT = 12
+PILLAR_CALL_FPS = 8              # 1.5초
+PILLAR_CALL_FRAME = 7            # 하늘로 쏘는 프레임 = 기둥이 솟아오르는 때
+PILLAR_RISE_WAIT = 1.1           # 기둥이 다 솟을 때까지 기다렸다가 텔레포트 (기둥 소환 애니메이션 약 1초)
+PILLAR_HOP_INTERVAL = 7.0        # 기둥 위에서 이만큼마다 다른 기둥으로
+PILLAR_RAIN_GAP = 1.0            # 기둥 위 레인 샤워가 끝나고 다음까지
+PILLAR_TOP_FORWARD = 2           # 기둥 위 보스의 정렬용 y를 기둥보다 이만큼 앞으로 (기둥 위에 그려지게)
+FALL_FRAME_COUNT = 10            # boss2_fall_p2.png: 0~3 넘어지며 떨어짐 / 4~7 누움 / 8~9 일어남
+FALL_DROP_TIME = 0.45
+FALL_LIE_TIME = 1.2
+FALL_GETUP_TIME = 0.3
+FALL_LIE_FPS = 4
+FALL_DAMAGE = 2000
+FALL_LAND_FORWARD = 50           # 떨어지면 기둥 앞쪽(아래)으로 이만큼 (기획 px, 잔해에 끼지 않게)
+FALL_SOUND = "shield_slam"
+TELEPORT_SOUND = "knife_swish"
 
 
 SNIPE_ARROW_DRAW_SCALE = 2.5     # 스나이핑 화살을 이만큼 크게 그림: 대궁 화살 (판정 두께도 같이, 1·2페이즈 모두, 4배는 너무 커서 줄임)
@@ -467,6 +492,19 @@ class Boss2:
         self.pillars_called = False   # 기둥을 불렀는지 (ingame_mode가 보고 기둥을 솟아오르게 함)
         self.spread_volleys = 0
         self.snipe_final_start = None
+        # 스킬 5. 기둥
+        self.pillar_call_sprite = pico2d.load_image(str(SPRITE_DIRECTORY / "phase2" / "boss2_pillar_call_p2.png"))
+        self.fall_sprite = pico2d.load_image(str(SPRITE_DIRECTORY / "phase2" / "boss2_fall_p2.png"))
+        self.pillar_cooldown = float("inf")   # 2페이즈가 되면 PILLAR_FIRST_DELAY_P2
+        self.pillar_state = None      # None / "call" / "wait" / "on" / "fall"
+        self.pillar_elapsed = 0.0
+        self.pillar = None            # 지금 올라서 있는 기둥
+        self.pillar_requests = 0      # ingame_mode가 기둥을 솟아오르게 할 횟수 (consume_pillar_request)
+        self.height = 0.0             # 기둥 위 높이 (그림만 위로)
+        self.hop_timer = 0.0
+        self.rain_gap = 0.0
+        self.fall_from = 0.0          # 떨어지기 시작한 높이
+        self.fall_damage_due = 0
         self.summon_sprite = pico2d.load_image(str(SPRITE_DIRECTORY / "phase2" / "boss2_summon_p2.png"))
         self.phase2_sprites = {
             name: pico2d.load_image(str(SPRITE_DIRECTORY / "phase2" / f"boss2_{name}_p2.png"))
@@ -517,7 +555,21 @@ class Boss2:
 
     @property
     def is_airborne(self):
-        return False  # 보스2는 아직 공중 상태가 없음
+        """기둥 위에 있거나 떨어지는 중이면 공중 (플레이어 공격·폭탄·몸 충돌 없음)."""
+        return self.height > 0
+
+    @property
+    def sort_y(self):
+        """그릴 때 정렬용 y: 기둥 위에 있으면 기둥보다 조금 앞 (기둥 위에 그려지게)."""
+        return self.y - (PILLAR_TOP_FORWARD if self.height > 0 else 0)
+
+    def consume_pillar_request(self):
+        requests, self.pillar_requests = self.pillar_requests, 0
+        return requests
+
+    def consume_fall_damage(self):
+        damage, self.fall_damage_due = self.fall_damage_due, 0
+        return damage
 
     def take_damage(self, amount):
         """피해를 주고, 실제로 깎인 체력을 돌려준다 (이미 죽었거나 기둥 소환 중이면 0)."""
@@ -526,7 +578,10 @@ class Boss2:
         dealt = min(self.hp, amount)
         self.hp -= dealt
         if self.is_dead:
-            # 쓰러지면 시전·화살비를 모두 멈춤
+            # 쓰러지면 시전·화살비를 모두 멈춤 (기둥 위였으면 바닥으로)
+            self.pillar_state = None
+            self.pillar = None
+            self.height = 0.0
             self.casting = None
             self.end_skill()
             self.rain_zones.clear()
@@ -539,6 +594,7 @@ class Boss2:
         self.spread_cooldown = max(0.0, self.spread_cooldown - delta_time)
         self.snipe_cooldown = max(0.0, self.snipe_cooldown - delta_time)
         self.backstep_cooldown = max(0.0, self.backstep_cooldown - delta_time)
+        self.pillar_cooldown = max(0.0, self.pillar_cooldown - delta_time)
         for dust in self.dusts:
             dust[2] += delta_time
         self.dusts = [d for d in self.dusts if d[2] < DUST_FRAME_COUNT / DUST_FPS]
@@ -560,6 +616,8 @@ class Boss2:
             and self.hp <= self.max_hp * PHASE2_HP_RATIO
         ):
             self._start_summon(player)    # 쓰던 기술이 끝나면 그 자리에서 2페이즈 변신
+        elif self.pillar_state is not None:
+            self._update_pillar_skill(player, delta_time)
         elif self.casting == "rain":
             self._update_rain_cast(player, delta_time)
         elif self.casting == "spread":
@@ -574,6 +632,118 @@ class Boss2:
         elif not self.using_skill and self.skill_gap == 0:
             self._choose_skill(player)
 
+    # ---------- 스킬 5. 기둥 ----------
+    def _start_pillar_skill(self, player):
+        foot_x, foot_y = player.hitbox_center
+        self._face(foot_x - self.x, foot_y - self.y)
+        self.start_skill()
+        self.pillar_state = "call"
+        self.pillar_elapsed = 0.0
+        self.pillar_cooldown = PILLAR_COOLDOWN
+        self.pillar_called = False
+
+    def _standing_pillars(self, exclude=None):
+        return [p for p in self.obstacles if getattr(p, "alive", False) and p is not exclude]
+
+    def _teleport_to(self, pillar):
+        """기둥 위로 순간 이동: 떠난 자리와 도착한 기둥 위에 먼지."""
+        if self.height == 0:
+            self.dusts.append([self.x, self.y, 0.0])
+        self.pillar = pillar
+        self.x, self.y = pillar.x, pillar.y
+        self.height = pillar.top()[1] - pillar.y
+        self.dusts.append([self.x, self.y + self.height, 0.0])
+        self.hop_timer = PILLAR_HOP_INTERVAL
+        sound.play(TELEPORT_SOUND)
+
+    def _update_pillar_skill(self, player, delta_time):
+        self.start_skill()                 # 기둥 스킬 내내 걷지 않음
+        self.pillar_elapsed += delta_time
+        foot_x, foot_y = player.hitbox_center
+        if self.pillar_state == "call":
+            frame = self.pillar_elapsed * PILLAR_CALL_FPS
+            if not self.pillar_called and frame >= PILLAR_CALL_FRAME:
+                self.pillar_called = True
+                self.pillar_requests += 1      # ingame_mode가 기둥을 솟아오르게 함
+                sound.play(PHASE2_SOUND)
+            if frame >= PILLAR_CALL_FRAME_COUNT:
+                self.pillar_state = "wait"
+                self.pillar_elapsed = 0.0
+        elif self.pillar_state == "wait":
+            if self.pillar_elapsed >= PILLAR_RISE_WAIT:
+                pillars = self._standing_pillars()
+                if not pillars:                # 솟을 자리가 없었으면 그냥 끝
+                    self._end_pillar_skill()
+                    return
+                self._teleport_to(random.choice(pillars))
+                self.pillar_state = "on"
+                self.pillar_elapsed = 0.0
+                self.rain_gap = 0.0
+        elif self.pillar_state == "on":
+            if self.pillar is None or not self.pillar.alive:
+                self._start_fall()             # 서 있던 기둥이 부서짐
+                return
+            self._face(foot_x - self.x, foot_y - self.y)
+            self.hop_timer -= delta_time
+            if self.hop_timer <= 0:
+                others = self._standing_pillars(exclude=self.pillar)
+                if others:
+                    self._teleport_to(random.choice(others))
+                else:
+                    self.hop_timer = PILLAR_HOP_INTERVAL   # 남은 기둥이 없으면 그대로
+            if self.casting == "rain":
+                self._update_rain_cast(player, delta_time)
+                if self.casting is None:
+                    self.rain_gap = PILLAR_RAIN_GAP
+            else:
+                self.rain_gap = max(0.0, self.rain_gap - delta_time)
+                if self.rain_gap == 0 and not self.rain_zones:
+                    self._start_rain_cast()    # 기둥 위에서 레인 샤워 (쿨타임과 상관없이 계속)
+        elif self.pillar_state == "fall":
+            self._update_fall(delta_time)
+
+    def _start_fall(self):
+        self.casting = None                    # 쏘던 레인 샤워 동작은 멈춤 (이미 내리는 비는 계속)
+        self.pillar_state = "fall"
+        self.pillar_elapsed = 0.0
+        self.fall_from = self.height
+        self.fall_landed = False
+        self.pillar = None
+        self.y -= FALL_LAND_FORWARD * self.map_scale + self.collision_radius   # 기둥 앞쪽으로 떨어짐
+
+    def _update_fall(self, delta_time):
+        t = self.pillar_elapsed
+        if t < FALL_DROP_TIME:
+            u = t / FALL_DROP_TIME
+            self.height = self.fall_from * (1 - u * u)       # 점점 빨라지며 떨어짐
+            return
+        if not self.fall_landed:
+            self.fall_landed = True
+            self.height = 0.0
+            self.fall_damage_due += FALL_DAMAGE              # 땅에 닿는 순간 2000 (ingame_mode가 적용)
+            self.dusts.append([self.x, self.y, 0.0])
+            sound.play(FALL_SOUND)
+            self._resolve_world_collision()
+        if t >= FALL_DROP_TIME + FALL_LIE_TIME + FALL_GETUP_TIME:
+            self._end_pillar_skill()
+
+    def _end_pillar_skill(self):
+        self.pillar_state = None
+        self.pillar = None
+        self.height = 0.0
+        self.casting = None
+        self.end_skill()
+
+    def _fall_frame(self):
+        t = self.pillar_elapsed
+        if t < FALL_DROP_TIME:
+            return min(3, int(t / FALL_DROP_TIME * 4))
+        t -= FALL_DROP_TIME
+        if t < FALL_LIE_TIME:
+            return 4 + int(t * FALL_LIE_FPS) % 4
+        t -= FALL_LIE_TIME
+        return min(FALL_FRAME_COUNT - 1, 8 + int(t / FALL_GETUP_TIME * 2))
+
     # ---------- 2페이즈: 기둥 소환 ----------
     def _start_summon(self, player):
         foot_x, foot_y = player.hitbox_center
@@ -586,9 +756,10 @@ class Boss2:
         self.cast_elapsed += delta_time
         frame = self.cast_elapsed * SUMMON_FPS
         if not self.pillars_called and frame >= SUMMON_CALL_FRAME:
-            self.pillars_called = True
+            self.pillars_called = True     # 변신 완료 (기둥은 기둥 스킬에서)
             sound.play(PHASE2_SOUND)
             self.phase = 2
+            self.pillar_cooldown = PILLAR_FIRST_DELAY_P2
             for name, image in self.phase2_sprites.items():
                 setattr(self, f"{name}_sprite", image)
         if frame >= SUMMON_FRAME_COUNT:
@@ -671,6 +842,8 @@ class Boss2:
             ready.append("spread")
         if self.snipe_cooldown == 0:
             ready.append("snipe")
+        if self.phase == 2 and self.pillar_cooldown == 0:
+            ready.append("pillar")
         if len(ready) > 1 and self.last_skill in ready:
             ready.remove(self.last_skill)
         if not ready:
@@ -678,6 +851,8 @@ class Boss2:
         skill = random.choice(ready)
         if skill == "rain":
             self._start_rain_cast()
+        elif skill == "pillar":
+            self._start_pillar_skill(player)
         elif skill == "spread":
             self._start_spread_cast(player)
         else:
@@ -922,6 +1097,11 @@ class Boss2:
         if self.casting == "summon":
             sprite = self.summon_sprite
             frame = min(SUMMON_FRAME_COUNT - 1, int(self.cast_elapsed * SUMMON_FPS))
+        elif self.pillar_state == "fall":
+            sprite, frame = self.fall_sprite, self._fall_frame()
+        elif self.pillar_state == "call":
+            sprite = self.pillar_call_sprite
+            frame = min(PILLAR_CALL_FRAME_COUNT - 1, int(self.pillar_elapsed * PILLAR_CALL_FPS))
         elif self.casting == "rain":
             sprite = self.rain_shot_sprite
             frame = self._rain_shot_frame()
@@ -946,7 +1126,7 @@ class Boss2:
                 % IDLE_FRAME_COUNT
             )
         # 칸 가운데는 발보다 (118 - 64)px 위
-        center_y = self.y + (FOOT_Y - FRAME_HEIGHT / 2) * scale
+        center_y = self.y + self.height + (FOOT_Y - FRAME_HEIGHT / 2) * scale
         sprite.clip_draw(
             frame * FRAME_WIDTH,
             self.direction * FRAME_HEIGHT,

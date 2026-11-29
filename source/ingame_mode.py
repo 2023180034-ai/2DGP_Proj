@@ -262,8 +262,8 @@ class IngameMode(game_framework.Mode):
             ]
         if map_id == "boss2":
             Pillar.zoom = unit
-            # 1페이즈엔 기둥 없음 -> 2페이즈에 솟아오름 (보스2는 이 목록을 장애물로 같이 봄)
-            self.pending_pillars = [(x * unit, y * unit) for x, y in PILLAR_POSITIONS]
+            # 처음엔 기둥 없음 -> 2페이즈 기둥 스킬에서 솟아오름 (보스2는 이 목록을 장애물로 같이 봄)
+            self.pending_pillars = []
             boss_foot_x, boss_foot_y = BOSS2_BOSS_POSITION
             self.boss2 = Boss2(
                 boss_foot_x * unit,
@@ -456,7 +456,11 @@ class IngameMode(game_framework.Mode):
             if not boss2.is_dead:
                 boss2.update(player, delta_time)
                 self._summon_boss2_pillars(boss2)
-            self._resolve_boss2_collision(player, boss2)
+                fall_damage = boss2.consume_fall_damage()
+                if fall_damage:                 # 기둥이 부서져 떨어진 보스2: 2000 피해
+                    self._damage_boss(boss2, fall_damage, big_effect=True)
+            if not boss2.is_airborne:       # 기둥 위·떨어지는 중엔 몸 충돌 없음
+                self._resolve_boss2_collision(player, boss2)
             skill_hit_events = player.consume_skill_hit_events()
             self._apply_player_attacks(player, boss2, skill_hit_events)
             self._apply_player_attacks_to_pillars(player, skill_hit_events)
@@ -667,9 +671,18 @@ class IngameMode(game_framework.Mode):
         font.draw(x, y, text, (shade, round(shade * 0.92), round(shade * 0.84)))
 
     def _summon_boss2_pillars(self, boss2):
-        """보스2가 2페이즈 소환 동작에서 하늘로 한 발 쏘면(pillars_called) 기둥 12개가 땅에서 솟아오름 (약 1초).
+        """보스2 기둥 스킬에서 하늘로 한 발 쏘면(pillar_requests) 맵의 기둥 12개가 땅에서 솟아오름 (약 1초).
+        이미 서 있는 기둥은 그대로, 부서진 기둥(잔해)은 치우고 새로 솟음.
         보스2가 그 자리에 서 있으면 그 기둥만 보스가 비킨 뒤에 솟아오름 (보스가 기둥에 갇히지 않게)."""
-        if not self.pending_pillars or not boss2.pillars_called:
+        if boss2.consume_pillar_request():
+            standing = {(p.x, p.y) for p in self.pillars if p.state in ("stand", "summon")}
+            self.pillars[:] = [p for p in self.pillars if (p.x, p.y) in standing]   # 같은 목록 (보스2 장애물)
+            unit = Pillar.zoom
+            self.pending_pillars = [
+                (x * unit, y * unit) for x, y in PILLAR_POSITIONS
+                if (x * unit, y * unit) not in standing
+            ]
+        if not self.pending_pillars:
             return
         boss_x, boss_y = boss2.foot_position
         radius = boss2.collision_radius
@@ -994,7 +1007,7 @@ class IngameMode(game_framework.Mode):
             )
         if self.boss2 is not None:
             drawables.append(
-                (self.boss2.y, lambda: self.boss2.draw(camera_x, camera_y))
+                (self.boss2.sort_y, lambda: self.boss2.draw(camera_x, camera_y))
             )
         if not self.demo:
             drawables.append(
