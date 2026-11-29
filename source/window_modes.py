@@ -47,8 +47,10 @@ class UpgradeMode(game_framework.Mode):
     HOLD_DELAY = 0.4        # Enter를 이만큼 누르고 있으면
     HOLD_INTERVAL = 0.08    # 이 간격으로 계속 강화
 
-    def __init__(self, ingame_mode):
+    def __init__(self, ingame_mode, on_close=None):
+        """on_close: 창을 닫은 뒤 부를 함수 (보스를 잡고 포털을 타고 왔으면 다음 스테이지로)"""
         self.ingame_mode = ingame_mode
+        self.on_close = on_close
         self.enter_held = None  # Enter를 누르고 있는 시간 (안 누르면 None)
         self.next_repeat = 0.0
 
@@ -64,6 +66,8 @@ class UpgradeMode(game_framework.Mode):
             pico2d.SDLK_ESCAPE,
         ):
             game_framework.pop_mode()
+            if self.on_close is not None:
+                self.on_close()
             return
         ingame = self.ingame_mode
         if event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_F3:

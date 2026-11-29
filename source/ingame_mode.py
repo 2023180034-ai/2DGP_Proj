@@ -241,6 +241,7 @@ class IngameMode(game_framework.Mode):
         self.items = []                 # 필드에 떨어진 아이템 (FieldItem)
         self.portal = None              # 보스를 잡으면 나타나는 다음 스테이지 포털
         self.ending_shown = False       # 보스3 포털을 타고 엔딩 화면을 띄웠는지
+        self.upgrade_after_portal = False   # 보스1·2 포털을 타고 강화 창을 띄웠는지
         self.bombs = []                 # 던진 폭탄 (날아가는 중·터지는 중, ThrownBomb)
         self.heal_effects = []          # 물약 회복 이펙트 (HealEffect)
         self.no_bomb_time = 0.0         # '폭탄이 없습니다!' 남은 시간
@@ -744,8 +745,10 @@ class IngameMode(game_framework.Mode):
                 if not self.ending_shown:
                     self.ending_shown = True
                     game_framework.push_mode(EndingMode(self))   # 마지막 보스 다음은 엔딩
-            else:
-                self.reset_map(next_map)
+            elif not self.upgrade_after_portal:
+                # 보스1·2: 강화 창을 띄우고, 닫으면(U·ESC) 다음 스테이지로
+                self.upgrade_after_portal = True
+                game_framework.push_mode(UpgradeMode(self, on_close=lambda: self.reset_map(next_map)))
             return True
         return False
 
