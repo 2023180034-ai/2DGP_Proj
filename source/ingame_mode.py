@@ -12,7 +12,8 @@ from boss import (
     BOSS1_SLAM_DAMAGE,
     Boss,
 )
-from boss2 import RAIN_TICK_DAMAGE, Arrow, Boss2
+from boss2 import PILLAR_HOP_INTERVAL, RAIN_TICK_DAMAGE, Arrow, Boss2
+from boss_pointer import BossPointer
 import boss3 as boss3_module
 from boss3 import (
     BREATH_TICK_DAMAGE,
@@ -137,6 +138,8 @@ ITEM_SPOT_TRIES = 40                 # 벽·장애물이 아닌 자리를 찾을
 HEAL_AMOUNT = 50                     # 회복 물약: 체력 회복량 (최대 체력을 넘지 않음)
 BOMB_KEY = pico2d.SDLK_d             # 폭탄 던지기
 STATUS_KEY = pico2d.SDLK_n           # 캐릭터 정보 창 (C는 두 번째 스킬 칸)
+PILLAR_HINT_TEXT = "보스가 올라탄 기둥을 부숴 떨어뜨리세요!"   # 보스2가 기둥 위에 있는 동안 화면 가운데 조금 위
+PILLAR_HINT_Y = 160
 MATERIAL_MESSAGE_TIME = 3.0          # 보스를 잡으면 '○○ 획득!'을 보여 주는 시간
 BOMB_EXPLOSION_SOUND = "bomb_explode"   # 폭탄이 터질 때 (파이어 볼 쾅 + 방패 내려찍기 + 땅울림)
 NO_BOMB_TEXT = "폭탄이 없습니다!"
@@ -199,6 +202,7 @@ class IngameMode(game_framework.Mode):
         }
         self.dash_hud = SkillHud("dash", cooldown=DASH_COOLDOWN, key_label="Space", x=DASH_ICON_X)
         self.bomb_hud = BombHud()
+        self.boss_pointer = BossPointer()   # 보스2 기둥 패턴: 보스 위치 화살표 + 기둥에 있은 시간
         self.message_font = pico2d.load_font(r"C:\Windows\Fonts\malgunbd.ttf", NO_BOMB_FONT_SIZE)
         self.god_mode = False
         self.key_help = KeyHelp("game")   # F1: 개발용 키 설명
@@ -1287,6 +1291,10 @@ class IngameMode(game_framework.Mode):
             effect.draw()
         if self.demo or self.ending_shown or self.ui_hidden:
             return                     # 메인 화면 배경·엔딩 배경·보스 선택 뒤: UI 없음 (보스 체력바 이름 등)
+        self.boss_pointer.draw(self.boss2, self.camera.x, self.camera.y, PILLAR_HOP_INTERVAL)
+        boss2 = self.boss2
+        if boss2 is not None and not boss2.is_dead and boss2.pillar_state == "on":
+            self._draw_center_message(PILLAR_HINT_TEXT, 1.0, y_offset=PILLAR_HINT_Y)   # 기둥 패턴 파훼 방법
         self.player_hp_bar.draw()
         self.stamina_bar.draw()
         for hud in self.slot_huds.values():

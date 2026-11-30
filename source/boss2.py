@@ -176,7 +176,7 @@ PILLAR_CALL_FRAME_COUNT = 12
 PILLAR_CALL_FPS = 8              # 1.5초
 PILLAR_CALL_FRAME = 7            # 하늘로 쏘는 프레임 = 기둥이 솟아오르는 때
 PILLAR_RISE_WAIT = 1.1           # 기둥이 다 솟을 때까지 기다렸다가 텔레포트 (기둥 소환 애니메이션 약 1초)
-PILLAR_HOP_INTERVAL = 7.0        # 기둥 위에서 이만큼마다 다른 기둥으로
+PILLAR_HOP_INTERVAL = 12.0       # 기둥 위에서 이만큼마다 다른 기둥으로 (기둥에 있은 시간은 화면에 표시, boss_pointer.py)
 PILLAR_RAIN_GAP = 1.0            # 기둥 위 레인 샤워가 끝나고 다음까지
 PILLAR_TOP_FORWARD = 2           # 기둥 위 보스의 정렬용 y를 기둥보다 이만큼 앞으로 (기둥 위에 그려지게)
 FALL_FRAME_COUNT = 10            # boss2_fall_p2.png: 0~3 넘어지며 떨어짐 / 4~7 누움 / 8~9 일어남
