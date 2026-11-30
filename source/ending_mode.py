@@ -63,6 +63,7 @@ class EndingMode(game_framework.Mode):
         if event.type == pico2d.SDL_KEYDOWN:
             if event.key in (pico2d.SDLK_LEFT, pico2d.SDLK_RIGHT):
                 self.selected = 1 - self.selected
+                sound.move()
             elif event.key in (pico2d.SDLK_RETURN, pico2d.SDLK_SPACE, pico2d.SDLK_z):
                 self._choose(BUTTONS[self.selected][0])
         elif event.type in (pico2d.SDL_MOUSEMOTION, pico2d.SDL_MOUSEBUTTONDOWN):

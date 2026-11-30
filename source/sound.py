@@ -38,6 +38,35 @@ SFX_BASE_VOLUME = {
     "fire_breath": 0.45,      # 보스3 파이어 브레스 (fireball_impact를 길게 편집한 5.5초)
     "boss_dust": 0.5,         # 보스1·2가 가루가 되어 사라질 때 (Pixabay 'burst', 앞 1초가 가장 크고 서서히 줄어듦)
     "boss2_phase": 0.45,      # 보스2 2페이즈 진입 '쾅' (shield_slam + fireball_impact + 땅울림으로 만듦)
+    # 아래는 sounds/tools/make_sfx.py로 있던 소리를 편집·합성해 만든 효과음 (크기는 기존 소리와 비슷하게 맞춤)
+    "dash_whoosh": 0.45,
+    "guard_up": 0.29,
+    "guard_break": 0.36,
+    "bow_release": 0.4,
+    "bow_heavy": 0.6,
+    "bow_charge": 0.23,
+    "arrow_rain": 0.47,
+    "teleport": 0.5,
+    "heavy_swing": 0.69,
+    "boss_charge": 0.38,
+    "heavy_land": 0.33,
+    "wing_flap": 0.6,
+    "fire_burst": 0.4,
+    "stone_hit": 0.39,
+    "stone_break": 0.41,
+    "portal_open": 0.33,
+    "portal_enter": 0.43,
+    "item_land": 0.125,
+    "item_pickup": 0.19,
+    "heal": 0.26,
+    "bomb_throw": 0.47,
+    "bomb_explode": 0.44,
+    "stamina_out": 0.32,
+    "ui_deny": 0.12,
+    "ui_move": 0.22,
+    "upgrade": 0.15,
+    "unlock": 0.22,
+    "reward": 0.26,
 }
 
 # 배경음마다 기본 볼륨 (0.0 ~ 1.0), 실제 크기 = 기본 볼륨 x 음악 볼륨 x 전체 볼륨
@@ -61,6 +90,34 @@ SOUND_INFO = {
     "boss_dust": ("보스 가루 사라짐", "보스1·2가 죽어 가루가 되어 사라질 때 (한 번)", "sfx"),
     "boss2_phase": ("보스2 2페이즈 진입", "보스2가 하늘로 쏘고 기둥이 솟아오르는 순간 (2.2초)", "sfx"),
     "ui_click": ("버튼 클릭", "메뉴·창 버튼을 누를 때", "sfx"),
+    "dash_whoosh": ("대쉬", "대쉬(Space) · 보스2 백스텝", "sfx"),
+    "guard_up": ("막기", "막기: 하얀 막이 생길 때", "sfx"),
+    "guard_break": ("막 깨짐", "막기: 막이 금 가며 깨질 때", "sfx"),
+    "bow_release": ("활 쏘기", "스프레드 에로우 · 보스2 화살 · 레인 샤워", "sfx"),
+    "bow_heavy": ("대궁 쏘기", "보스2 스나이핑 한 발마다", "sfx"),
+    "bow_charge": ("대궁 당기기", "보스2 스나이핑 차징 (1.2초)", "sfx"),
+    "arrow_rain": ("화살비", "보스2 레인 샤워 화살비 (4초)", "sfx"),
+    "teleport": ("텔레포트", "보스2 기둥 위로 텔레포트", "sfx"),
+    "heavy_swing": ("방패 휘두르기", "보스1 방패 휘두르기", "sfx"),
+    "boss_charge": ("돌진", "보스1 돌진 시작", "sfx"),
+    "heavy_land": ("무거운 착지", "보스1 점프 · 보스2 추락 · 보스3 앞발·착지", "sfx"),
+    "wing_flap": ("날갯짓", "보스3 낙하 · 공중 브레스 날아오름", "sfx"),
+    "fire_burst": ("공중 브레스", "보스3 공중 브레스 한 번 (1.1초)", "sfx"),
+    "stone_hit": ("기둥 타격", "보스2 맵 기둥이 맞을 때", "sfx"),
+    "stone_break": ("기둥 부서짐", "보스2 맵 기둥이 부서질 때", "sfx"),
+    "portal_open": ("포털 열림", "보스를 잡고 포털이 나타날 때", "sfx"),
+    "portal_enter": ("포털 들어감", "포털에 들어갈 때", "sfx"),
+    "item_land": ("아이템 떨어짐", "물약 · 폭탄이 바닥에 떨어질 때", "sfx"),
+    "item_pickup": ("아이템 줍기", "물약 · 폭탄을 주울 때", "sfx"),
+    "heal": ("회복", "물약을 먹고 체력이 찰 때", "sfx"),
+    "bomb_throw": ("폭탄 던지기", "D 키로 폭탄을 던질 때", "sfx"),
+    "bomb_explode": ("폭탄 폭발", "폭탄이 땅에 닿아 터질 때", "sfx"),
+    "stamina_out": ("지침", "스태미나를 다 써서 지쳤을 때", "sfx"),
+    "ui_deny": ("안 됨", "쿨타임 중 · 폭탄 없음 · 강화 실패", "sfx"),
+    "ui_move": ("메뉴 이동", "메뉴에서 방향키로 칸을 옮길 때", "sfx"),
+    "upgrade": ("강화 성공", "능력치 강화 성공", "sfx"),
+    "unlock": ("스킬 해방", "강화 창 스킬 탭에서 해방했을 때", "sfx"),
+    "reward": ("보스 재화 획득", "보스를 잡고 '○○ 획득!'이 뜰 때", "sfx"),
     "calm_music": ("잔잔한 배경음", "메인 화면·불러오기·설정 등 메뉴, 사망 후·강화 창", "music"),
     "boss1_music": ("보스1 전투 배경음", "보스1 맵에서 싸우는 동안 (죽으면 꺼짐)", "music"),
     "boss2_music": ("보스2 전투 배경음", "보스2 맵에서 싸우는 동안 (죽으면 꺼짐)", "music"),
@@ -131,12 +188,24 @@ def stop(channel, fade=0.15, name=None):
     pico2d_core.Mix_FadeOutChannel(channel, int(fade * 1000))
 
 
-UI_SOUNDS = ("ui_click",)   # 화면이 바뀌거나 게임이 멈춰도 끊지 않는 소리 (버튼을 누르자마자 화면이 바뀌므로)
+NEW_SOUNDS = {"dash_whoosh", "guard_up", "guard_break", "bow_release", "bow_heavy", "bow_charge", "arrow_rain", "teleport", "heavy_swing", "boss_charge", "heavy_land", "wing_flap", "fire_burst", "stone_hit", "stone_break", "portal_open", "portal_enter", "item_land", "item_pickup", "heal", "bomb_throw", "bomb_explode", "stamina_out", "ui_deny", "ui_move", "upgrade", "unlock", "reward"}   # 사운드 테스트 룸에 '신규'로 표시
+
+UI_SOUNDS = ("ui_click", "ui_move", "ui_deny", "upgrade", "unlock")   # 화면이 바뀌거나 게임이 멈춰도 끊지 않는 소리 (버튼을 누르자마자 화면이 바뀌므로)
 
 
 def click():
     """버튼을 눌렀을 때 효과음."""
     play("ui_click")
+
+
+def move():
+    """메뉴에서 방향키로 고르는 칸이 바뀔 때."""
+    play("ui_move")
+
+
+def deny():
+    """안 될 때 (쿨타임 중, 폭탄 없음, 강화·해방 실패)."""
+    play("ui_deny")
 
 
 def _game_channels():

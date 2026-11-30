@@ -86,8 +86,10 @@ class TitleMode(game_framework.Mode):
         if event.type == pico2d.SDL_KEYDOWN:
             if event.key == pico2d.SDLK_UP:
                 self.selected = (self.selected - 1) % len(BUTTONS)
+                sound.move()
             elif event.key == pico2d.SDLK_DOWN:
                 self.selected = (self.selected + 1) % len(BUTTONS)
+                sound.move()
             elif event.key in (pico2d.SDLK_RETURN, pico2d.SDLK_SPACE, pico2d.SDLK_z):
                 self.choose(BUTTONS[self.selected][0])
             elif event.key == pico2d.SDLK_ESCAPE:

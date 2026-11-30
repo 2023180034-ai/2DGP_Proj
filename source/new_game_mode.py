@@ -75,6 +75,7 @@ class NewGameMode(game_framework.Mode):
             elif event.key in (pico2d.SDLK_UP, pico2d.SDLK_DOWN):
                 step = -1 if event.key == pico2d.SDLK_UP else 1
                 self.selected = (self.selected + step) % SLOT_COUNT
+                sound.move()
             elif event.key in (pico2d.SDLK_RETURN, pico2d.SDLK_SPACE, pico2d.SDLK_z):
                 self.open_dialog(self.selected)
         elif event.type in (pico2d.SDL_MOUSEMOTION, pico2d.SDL_MOUSEBUTTONDOWN):

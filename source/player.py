@@ -569,7 +569,7 @@ class Player:
             if not self.spread_fired and self.cast_elapsed * ps.SPREAD_FPS >= ps.SPREAD_FIRE_FRAME:
                 self.spread_fired = True
                 self.spread_shots += 1
-                self._play_slash()
+                sound.play("bow_release")
             if self.cast_elapsed >= ps.SPREAD_FRAME_COUNT / ps.SPREAD_FPS:
                 self.casting = None
         elif name == "guard":

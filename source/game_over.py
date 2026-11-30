@@ -77,8 +77,10 @@ class GameOverUI:
         if e.type == SDL_KEYDOWN:
             if e.key == SDLK_UP:
                 self.sel = (self.sel - 1) % len(RESULTS)
+                sound.move()
             elif e.key == SDLK_DOWN:
                 self.sel = (self.sel + 1) % len(RESULTS)
+                sound.move()
             elif e.key == SDLK_RETURN:
                 sound.click()
                 return RESULTS[self.sel]

@@ -237,7 +237,7 @@ DEATH_IMPACT_FRAME = 7
 DEATH_HOLD_TIME = 0.5
 DEATH_FADE_TIME = 0.8
 DEATH_TOTAL_TIME = DEATH_FRAME_COUNT / DEATH_FPS + DEATH_HOLD_TIME + DEATH_FADE_TIME
-DEATH_SOUND = "shield_slam"
+DEATH_SOUND = "heavy_land"
 
 with open(SPRITE_DIRECTORY / "mouth_positions.json", encoding="utf-8") as _file:
     MOUTH_POSITIONS = json.load(_file)   # 칸 안 입 위치 (그림 위 기준)

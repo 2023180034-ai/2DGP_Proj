@@ -185,6 +185,7 @@ class LoadMode(game_framework.Mode):
                     self.selected = 0 if step > 0 else SLOT_COUNT - 1
                 else:
                     self.selected = (self.selected + step) % SLOT_COUNT
+                sound.move()
         elif event.type in (pico2d.SDL_MOUSEMOTION, pico2d.SDL_MOUSEBUTTONDOWN):
             thing = self._thing_at(event.x, SCREEN_H - 1 - event.y)
             self.hover = thing

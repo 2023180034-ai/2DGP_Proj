@@ -78,6 +78,7 @@ class BossSelectMode(game_framework.Mode):
                 step = -1 if event.key == pico2d.SDLK_LEFT else 1
                 k = unlocked.index(self.selected) if self.selected in unlocked else 0
                 self.selected = unlocked[(k + step) % len(unlocked)]   # 열린 칸만 오감
+                sound.move()
             elif event.key in (pico2d.SDLK_RETURN, pico2d.SDLK_SPACE, pico2d.SDLK_z):
                 self._start()
         elif event.type in (pico2d.SDL_MOUSEMOTION, pico2d.SDL_MOUSEBUTTONDOWN):

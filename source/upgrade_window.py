@@ -13,6 +13,7 @@ from pathlib import Path
 from pico2d import load_image, SDL_KEYDOWN, SDLK_UP, SDLK_DOWN, SDLK_RETURN
 
 import game_framework
+import sound
 from status_window import STAT_RULES, stat_value, is_max
 
 IMAGE_DIR = str(Path(__file__).resolve().parent.parent / 'sprites' / 'ui') + '/'
@@ -80,8 +81,10 @@ class UpgradeWindow:
             return None
         if e.key == SDLK_UP:
             self.sel = (self.sel - 1) % len(STAT_RULES)
+            sound.move()
         elif e.key == SDLK_DOWN:
             self.sel = (self.sel + 1) % len(STAT_RULES)
+            sound.move()
         elif e.key == SDLK_RETURN:
             return self.try_upgrade(levels, wallet)
         return None
@@ -91,9 +94,11 @@ class UpgradeWindow:
         lv = levels.get(key, 0)
         if is_max(key, lv) or not wallet.spend(upgrade_cost(key, lv)):
             self.fail_t = FAIL_TIME
+            sound.deny()
             return None
         levels[key] = lv + 1
         self.flash_t = FLASH_TIME
+        sound.play("upgrade")
         return key
 
     def update(self):

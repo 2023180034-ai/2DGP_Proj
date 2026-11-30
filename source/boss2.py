@@ -186,8 +186,8 @@ FALL_GETUP_TIME = 0.3
 FALL_LIE_FPS = 4
 FALL_DAMAGE = 2000
 FALL_LAND_FORWARD = 50           # 떨어지면 기둥 앞쪽(아래)으로 이만큼 (기획 px, 잔해에 끼지 않게)
-FALL_SOUND = "shield_slam"
-TELEPORT_SOUND = "knife_swish"
+FALL_SOUND = "heavy_land"
+TELEPORT_SOUND = "teleport"
 # 쓰러짐 = 가루가 되어 사라짐 (boss2_death.png / phase2/boss2_death_p2.png 128x128 14프레임, 보스1과 같은 방식):
 # 0 맞고 하얗게 번쩍 / 1~12 위에서부터 잿빛 가루로 부서져 위로 흩날림 / 13 빈칸
 DEATH_FRAME_COUNT = 14

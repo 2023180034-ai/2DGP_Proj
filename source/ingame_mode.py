@@ -54,6 +54,7 @@ import player_skills as ps
 from status_window import StatusWindow
 from upgrade_window import UpgradeWindow
 from pause_mode import PauseMode
+from sfx_watch import SfxWatch
 from window_modes import StatusMode, UpgradeMode
 
 
@@ -137,7 +138,7 @@ HEAL_AMOUNT = 50                     # 회복 물약: 체력 회복량 (최대 �
 BOMB_KEY = pico2d.SDLK_d             # 폭탄 던지기
 STATUS_KEY = pico2d.SDLK_n           # 캐릭터 정보 창 (C는 두 번째 스킬 칸)
 MATERIAL_MESSAGE_TIME = 3.0          # 보스를 잡으면 '○○ 획득!'을 보여 주는 시간
-BOMB_EXPLOSION_SOUND = "shield_slam"   # 폭탄이 터질 때 (묵직한 쾅)
+BOMB_EXPLOSION_SOUND = "bomb_explode"   # 폭탄이 터질 때 (파이어 볼 쾅 + 방패 내려찍기 + 땅울림)
 NO_BOMB_TEXT = "폭탄이 없습니다!"
 NO_BOMB_TIME = 1.2                   # 화면 가운데 안내가 보이는 시간 (마지막 0.4초 동안 흐려짐)
 NO_BOMB_FONT_SIZE = 44
@@ -267,6 +268,7 @@ class IngameMode(game_framework.Mode):
         self.upgrade_after_portal = False   # 보스1·2 포털을 타고 강화 창을 띄웠는지
         self.bombs = []                 # 던진 폭탄 (날아가는 중·터지는 중, ThrownBomb)
         self.player_arrows = []         # 플레이어 스프레드 에로우 화살 (boss2.Arrow)
+        self.sfx_watch = SfxWatch()     # 보스 기술·기둥·포털·아이템·대쉬·막기 효과음 (상태가 바뀌는 순간)
         self.heal_effects = []          # 물약 회복 이펙트 (HealEffect)
         self.no_bomb_time = 0.0         # '폭탄이 없습니다!' 남은 시간
         self.item_timer = random.uniform(*ITEM_DROP_INTERVAL)   # 다음 아이템까지 남은 시간
@@ -426,8 +428,10 @@ class IngameMode(game_framework.Mode):
             for slot, hud in self.slot_huds.items():
                 if self.slots.get(slot) in denied:
                     hud.deny()
+                    sound.deny()
             if self.player.consume_dash_denied():
                 self.dash_hud.deny()
+                sound.deny()
 
     def _handle_game_over_event(self, event):
         """사망 화면 버튼. 사망 중에는 플레이어 조작과 맵 선택(M)을 막는다."""
@@ -550,6 +554,7 @@ class IngameMode(game_framework.Mode):
             if not boss.is_dead:
                 self._apply_boss_attacks(boss, player)
         self._update_player_skills(player, delta_time)
+        self.sfx_watch.update(self)
 
         if self.demo:
             # 데모: 플레이어는 보이지 않고 죽지 않는다. 카메라는 드래곤을 따라감
@@ -669,9 +674,11 @@ class IngameMode(game_framework.Mode):
     def _on_item_picked(self, kind):
         """아이템을 먹었을 때. 폭탄은 하나 더 가짐, 물약은 체력 50 회복 + 초록 + 이펙트."""
         player = self.player
+        sound.play("item_pickup")
         if kind == "bomb":
             player.bombs = min(player.bomb_max, player.bombs + 1)
         elif kind == "heal":
+            sound.play("heal")
             player.hp = min(player.max_hp, player.hp + HEAL_AMOUNT)
             scale = player.collision_radius / PLAYER_COLLISION_RADIUS
             self.heal_effects.append(HealEffect(player, scale))
@@ -684,8 +691,10 @@ class IngameMode(game_framework.Mode):
         if player.bombs <= 0:
             self.no_bomb_time = NO_BOMB_TIME
             self.bomb_hud.deny()
+            sound.deny()
             return
         player.bombs -= 1
+        sound.play("bomb_throw")
         scale = player.collision_radius / PLAYER_COLLISION_RADIUS
         foot_x, foot_y = player.hitbox_center
         dx, dy = dirs.VECTORS[player.direction]
@@ -1057,6 +1066,7 @@ class IngameMode(game_framework.Mode):
         if active_boss is not None and active_boss.is_dead and material is not None:
             self.materials[material] += 1          # 보스를 잡을 때마다 그 보스 재화 1개
             self.material_message = (f"{ps.MATERIAL_NAMES[material]} 획득!", MATERIAL_MESSAGE_TIME)
+            sound.play("reward")
         self.save_game()                # 사망·보스 처치: 번 골드와 깬 보스까지 저장
 
     def save_data(self):

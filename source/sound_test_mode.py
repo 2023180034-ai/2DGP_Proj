@@ -143,6 +143,12 @@ class SoundTestMode(game_framework.Mode):
         _box(row, GOLD if playing else (150, 150, 160), fill_alpha=160, thickness=2 + (1 if playing else 0))
         y = (row[1] + row[3]) / 2
         self.font_name.draw(NAME_X, y, label, GOLD if playing else WHITE)
+        if name in sound.NEW_SOUNDS:            # 새로 만든 효과음: 이름 위에 '신규'
+            text = "신규"
+            width = _text_width(self.font_info, text)
+            left = NAME_X + _text_width(self.font_name, label) + 14   # 이름 바로 오른쪽
+            pico2d.draw_rectangle(left, y - 17, left + width + 20, y + 17, 200, 70, 60, 255, True)
+            self.font_info.draw(left + 10, y, text, WHITE)
         # 세 줄: 파일 이름 / 쓰는 곳 / 영향받는 설정 창 볼륨과 소리 자체의 기본 크기
         self.font_info.draw(INFO_X, y + 32, sound.file_name(name), SOFT)
         self.font_info.draw(INFO_X, y, usage, GREY)

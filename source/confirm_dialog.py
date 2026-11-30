@@ -60,6 +60,7 @@ class ConfirmDialog:
                 return self.escape_result
             if event.key in (pico2d.SDLK_LEFT, pico2d.SDLK_RIGHT):
                 self.choice = "no" if self.choice == "yes" else "yes"
+                sound.move()
             elif event.key in (pico2d.SDLK_RETURN, pico2d.SDLK_SPACE, pico2d.SDLK_z):
                 sound.click()
                 return self.choice

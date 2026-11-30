@@ -12,6 +12,7 @@ import pico2d
 import pico2d.pico2d as pico2d_core
 
 import game_framework
+import sound
 import player_skills as ps
 from confirm_dialog import BOLD_FONT, GOLD, WHITE, draw_box, text_width
 from skill_icon import IMAGE_DIR
@@ -64,6 +65,7 @@ class SkillTab:
 
     def _fail(self, text):
         self.fail_t = FAIL_TIME
+        sound.deny()
         self.message, self.message_t = text, 1.6
 
     def _unlock(self, name, ingame):
@@ -85,6 +87,7 @@ class SkillTab:
                 break
         self.flash_t = FLASH_TIME
         self.fail_t = 0.0
+        sound.play("unlock")
         self.message, self.message_t = f"{ps.SKILL_NAMES[name]} 해방!", 1.6
         return True
 
@@ -107,8 +110,10 @@ class SkillTab:
         name = ps.SKILL_ORDER[self.sel]
         if event.key == pico2d.SDLK_UP:
             self.sel = (self.sel - 1) % len(ps.SKILL_ORDER)
+            sound.move()
         elif event.key == pico2d.SDLK_DOWN:
             self.sel = (self.sel + 1) % len(ps.SKILL_ORDER)
+            sound.move()
         elif event.key in (pico2d.SDLK_RETURN, pico2d.SDLK_SPACE):
             if name == "combo_slash":
                 self._fail("처음부터 가진 스킬입니다. X 또는 C로 칸에 넣으세요")
@@ -119,6 +124,7 @@ class SkillTab:
                 self._fail("먼저 해방해야 칸에 넣을 수 있습니다 (Enter)")
                 return False
             self._assign(name, ps.SLOT_KEYS[event.key], ingame)
+            sound.click()
             return True
         return False
 

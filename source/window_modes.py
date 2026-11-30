@@ -7,6 +7,7 @@ import pico2d
 
 import game_framework
 import player_skills as ps
+import sound
 from confirm_dialog import BOLD_FONT, GOLD, WHITE, ConfirmDialog, draw_box, text_width
 from upgrade_window import WIN_H, WINDOW_POS
 
@@ -94,6 +95,7 @@ class UpgradeMode(game_framework.Mode):
             names = [name for name, _ in TABS]
             step = -1 if event.key == pico2d.SDLK_LEFT else 1
             self.tab = names[(names.index(self.tab) + step) % len(names)]
+            sound.move()
             self.enter_held = None
             return
         if self.tab == "skill":
