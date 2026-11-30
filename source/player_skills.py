@@ -36,13 +36,13 @@ MATERIAL_NAMES = {"shield": "방패병의 방패", "arrow": "궁수의 화살", 
 BOSS_MATERIALS = {"boss1": "shield", "boss2": "arrow", "boss3": "breath"}
 # 해방 비용: 스킬 -> (재화, 개수, 골드). 연속 베기는 처음부터 가짐
 UNLOCK_COSTS = {
-    "guard": ("shield", 1, 2000),
-    "spread": ("arrow", 1, 5000),
-    "breath": ("breath", 1, 10000),
+    "guard": ("shield", 1, 3000),       # 골드는 그 보스를 잡으면 받는 골드의 약 30% (보스1 10,000 / 보스2 50,000 / 보스3 100,000)
+    "spread": ("arrow", 1, 15000),
+    "breath": ("breath", 1, 30000),
 }
 
 # ---------- 막기 ----------
-GUARD_COOLDOWN = 12.0
+GUARD_COOLDOWN = 10.0
 GUARD_ROOT_TIME = 1.0               # 막는 자세 시간 (걸을 수는 있음, 공격·대쉬·다른 스킬은 못 씀)
 GUARD_INVULNERABLE_TIME = 1.5       # 무적 시간 (막이 보이는 시간)
 GUARD_ENTER_FPS = 12                # player_guard.png: 0~2 자세 잡기 / 3~7 웅크려 버팀
@@ -59,13 +59,13 @@ SPREAD_FPS = 15                     # 공격 속도가 오르면 같이 빨라�
 SPREAD_FIRE_FRAME = 4
 SPREAD_ARROW_COUNT = 7
 SPREAD_TOTAL_ANGLE = 50             # 도
-SPREAD_DAMAGE_RATIO = 0.5           # 한 발 = 공격력 x 0.5 (다 맞으면 x 3.5)
+SPREAD_DAMAGE_RATIO = 0.8           # 한 발 = 공격력 x 0.8 (다 맞으면 x 5.6)
 SPREAD_ARROW_SCALE = 0.7            # 보스2 화살 그림을 이만큼 작게 (화면 배율에 곱함)
 SPREAD_ARROW_SPEED = 1500           # 기획 px / 초 (화살 배율에 곱함)
 SPREAD_ARROW_RANGE = 1000
 
 # ---------- 브레스 ----------
-BREATH_COOLDOWN = 18.0
+BREATH_COOLDOWN = 15.0
 BREATH_INHALE_TIME = 0.3            # player_breath.png 0~2: 뒤로 젖히며 들이쉼
 BREATH_THRUST_TIME = 0.1            # 3: 고개를 앞으로 쭉
 BREATH_FIRE_TIME = 3.0              # 4~7 반복: 불을 뿜음
@@ -74,7 +74,7 @@ BREATH_LOOP_FPS = 10
 BREATH_TOTAL_TIME = BREATH_INHALE_TIME + BREATH_THRUST_TIME + BREATH_FIRE_TIME + BREATH_RECOVER_TIME
 BREATH_TICK = 0.25                  # 이 간격마다 한 번 피해 (3초 = 12번)
 BREATH_TICK_COUNT = round(BREATH_FIRE_TIME / BREATH_TICK)
-BREATH_DAMAGE_RATIO = 0.4           # 한 번 = 공격력 x 0.4 (다 맞으면 x 4.8)
+BREATH_DAMAGE_RATIO = 0.6           # 한 번 = 공격력 x 0.6 (다 맞으면 x 7.2)
 BREATH_PILLAR_EVERY = 2             # 기둥은 피해 두 번마다 한 대 (0.5초에 1)
 BREATH_SOUND = "fire_breath"
 # 판정 원뿔 (입에서 바라보는 쪽으로): 길이 = FLAME_LENGTH x FLAME_SCALE (기획 px, 화면 배율 곱함)

@@ -19,7 +19,7 @@ WINDOW_POS = (game_framework.SCREEN_WIDTH // 2, game_framework.SCREEN_HEIGHT // 
 # 키, 기본값, 레벨업당 증가, 최대 레벨(None = 제한 없음), 표시 소수 자리
 STAT_RULES = [
     ('hp', 100, 20, 20, 0),                 # 최대 500 (20레벨): 가장 센 한 방(250 안팎)을 두 번 맞으면 쓰러지는 정도
-    ('atk', 10, 2, None, 0),
+    ('atk', 40, 8, None, 0),                # 기본 40, 레벨당 +8 (기본의 20%): 처음에도 보스1을 5분 안팎에 잡을 수 있게
     ('atk_speed', 1.0, 0.3, 10, 1),         # 최대 4.0회/초
     ('stamina', 50, 5, None, 0),
     ('move_speed', 5.0, 0.5, 10, 1),        # 기본 5 -> 최대 10 (10레벨)

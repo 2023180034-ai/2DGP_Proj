@@ -23,15 +23,18 @@ WINDOW_POS = (game_framework.SCREEN_WIDTH // 2, game_framework.SCREEN_HEIGHT // 
 # ---------------- 강화 비용 (임시) ----------------
 BOMB_MAX_COSTS = (1000, 3000)      # 폭탄 개수 1->2, 2->3
 HP_COST_STEP = 300                 # 체력: 300 x (현재 레벨 + 1) -> 20레벨(최대 500)까지 누적 63,000
+ATK_COST_STEP = 200                # 공격력: 200 x (현재 레벨 + 1) -> 10레벨 11,000 / 20레벨 42,000
 
 
 def upgrade_cost(key, level):
     """level -> level+1 로 올리는 데 드는 골드.
-    폭탄 개수는 1000, 3000, 체력은 300 x (현재 레벨 + 1), 나머지는 100 x (현재 레벨 + 1) (임시)"""
+    폭탄 개수는 1000, 3000, 체력은 300 x (현재 레벨 + 1), 공격력은 200 x (현재 레벨 + 1), 나머지는 100 x (현재 레벨 + 1) (임시)"""
     if key == 'bomb_max':
         return BOMB_MAX_COSTS[min(level, len(BOMB_MAX_COSTS) - 1)]
     if key == 'hp':
         return HP_COST_STEP * (level + 1)
+    if key == 'atk':
+        return ATK_COST_STEP * (level + 1)
     return 100 * (level + 1)
 
 
