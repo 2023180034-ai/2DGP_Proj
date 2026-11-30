@@ -2,9 +2,7 @@
 
 `source/hp_bar.py` 하나에 보스 체력 바(`BossHpBar`)와 플레이어 체력 바(`PlayerHpBar`)가 들어 있다.
 
-> **화면 위치는 아직 정하지 않았다. 위치는 따로 알려 줄 예정이며,**
-> **정해지면 `hp_bar.py` 위쪽의 `BOSS_POS`, `PLAYER_POS` 값만 바꾼다.**
-> (지금 들어 있는 값은 임시 값)
+> 화면 위치는 `hp_bar.py` 위쪽의 `BOSS_POS`, `PLAYER_POS` 값.
 
 ---
 
@@ -139,12 +137,12 @@ boss_hp_bar.set_hp(boss_hp_bar.max_hp)
 
 ---
 
-## 4. 위치 (추후 지정)
+## 4. 위치
 
 ```python
 # hp_bar.py
-BOSS_POS = (640, 60)      # TODO: 위치 확정 후 수정
-PLAYER_POS = (230, 680)   # TODO: 위치 확정 후 수정
+BOSS_POS = (game_framework.SCREEN_WIDTH // 2, 1000)  # 화면 위쪽 가운데
+PLAYER_POS = (215, 38)                               # 화면 왼쪽 아래
 ```
 
 - 값은 체력 바 **가운데**의 화면 좌표 (pico2d 기준, 아래가 0).

@@ -1,8 +1,7 @@
 """보스 2 (궁수)
 
-지금 구현된 것: 체력·피격, 이동 (플레이어를 바라보며 일정 거리를 유지하며 걷기),
-               스킬 1. 레인 샤워, 스킬 2. 스프레드 애로우, 스킬 3. 스나이핑, 스킬 4. 백스텝, 패턴 고르기
-아직 없는 것: 기둥 위 공격
+체력·피격, 이동 (플레이어를 바라보며 일정 거리를 유지하며 걷기),
+스킬 1. 레인 샤워, 스킬 2. 스프레드 애로우, 스킬 3. 스나이핑, 스킬 4. 백스텝, 스킬 5. 기둥 (2페이즈), 패턴 고르기
 
 [규칙] 기술(공격 패턴)을 쓰는 동안 보스는 반드시 멈춘다.
        -> 패턴을 시작할 때 start_skill(), 끝날 때 end_skill()을 부르면 그동안 걷기를 하지 않는다.
@@ -55,7 +54,7 @@ RAIN_SHOT_ZONE_FRAME = 4         # 첫 발사 프레임에 원 생성
 RAIN_SHOT_LOOP_START = 4
 RAIN_SHOT_LOOP_END = 8           # 4~8 반복 (4, 6, 8이 발사 프레임)
 RAIN_SHOT_LOWER_FRAME = 9
-RAIN_FIRST_DELAY = 3.0           # 보스2 맵에 들어오고 첫 사용까지 (임시, 스프레드와 같게 -> 첫 패턴은 무작위)
+RAIN_FIRST_DELAY = 3.0           # 보스2 맵에 들어오고 첫 사용까지 (스프레드와 같게 -> 첫 패턴은 무작위)
 RAIN_COOLDOWN = 15.0
 RAIN_ZONE_ART_RADIUS = 200       # 원 그림을 3배로 그렸을 때 반지름 (66.5px x 3, 기획서 값)
 RAIN_RADIUS = 400                # 실제 원 반지름 (기획 px). 그림도 이 크기에 맞춰 늘려 그림
@@ -89,7 +88,7 @@ SPREAD_LOCK_DURATION = 0.15      # 발사 직전 0.15초는 예고선이 밝아�
 SPREAD_ARROW_COUNT = 10
 SPREAD_TOTAL_ANGLE = 60          # 도
 SPREAD_COOLDOWN = 13.0
-SPREAD_FIRST_DELAY = 3.0         # 보스2 맵에 들어오고 첫 사용 가능까지 (임시, 레인 샤워와 같게)
+SPREAD_FIRST_DELAY = 3.0         # 보스2 맵에 들어오고 첫 사용 가능까지 (레인 샤워와 같게)
 SPREAD_DAMAGE = 50               # 한 발에
 
 # ---------------- 스킬 3. 스나이핑 (보스 2 스킬 기획.pdf) ----------------
@@ -100,7 +99,7 @@ SNIPE_LOCK_DURATION = 0.3
 SNIPE_SHOT_TIMES = (0.0, 0.25, 0.75)   # 고정이 끝난 뒤 각 발 발사 시각
 SNIPE_DAMAGES = (60, 60, 120)
 SNIPE_COOLDOWN = 9.0
-SNIPE_FIRST_DELAY = 3.0          # 보스2 맵에 들어오고 첫 사용 가능까지 (임시, 다른 기술과 같게)
+SNIPE_FIRST_DELAY = 3.0          # 보스2 맵에 들어오고 첫 사용 가능까지 (다른 기술과 같게)
 SNIPE_ARROW_SPEED = 3000         # 기획 px / 초 (스프레드 화살의 2배)
 SNIPE_ARROW_RANGE = 2400         # 기획 px (조준선 길이와 같음)
 SNIPE_CHARGE_INTRO_FRAMES = 2    # boss2_snipe_charge.png: 0~1 당기며 자세 낮춤 (한 번)
@@ -114,10 +113,10 @@ SNIPE_FIRE_FPS = 16              # 4프레임 = 0.25초
 # ---------------- 스킬 4. 백스텝 (보스 2 스킬 기획.pdf) ----------------
 # 플레이어가 가까이 오면: 웅크림 0.2초(예고) -> 플레이어 반대쪽으로 도약 0.4초(200px) -> 착지 0.2초
 # 이동 기술이라 "기술 중 멈춤" 규칙의 예외이고, 패턴 사이 4초 공백과 상관없이 발동한다.
-BACKSTEP_TRIGGER_RANGE = 400     # 발 <-> 발 거리가 이보다 가까우면 발동 (기획 px, 임시)
+BACKSTEP_TRIGGER_RANGE = 400     # 발 <-> 발 거리가 이보다 가까우면 발동 (기획 px)
 BACKSTEP_DISTANCE = 400          # 도약 거리 (기획 px, 기획서 200의 2배)
 BACKSTEP_COOLDOWN = 15.0
-BACKSTEP_FIRST_DELAY = 3.0       # 보스2 맵에 들어오고 첫 사용 가능까지 (임시)
+BACKSTEP_FIRST_DELAY = 3.0       # 보스2 맵에 들어오고 첫 사용 가능까지
 BACKSTEP_FRAME_COUNT = 8         # boss2_backstep.png: 0~1 웅크림 / 2~5 공중 / 6~7 착지
 BACKSTEP_FPS = 10                # 2프레임 0.2초 / 4프레임 0.4초 / 2프레임 0.2초
 BACKSTEP_AIR_START = 2

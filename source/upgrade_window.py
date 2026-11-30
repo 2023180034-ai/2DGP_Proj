@@ -6,7 +6,7 @@
 - 글자(제목·이름·머리말)는 창 그림에 들어 있고, 숫자만 코드에서 그림 -> 폰트 파일 필요 없음
 
 조작: 위/아래 방향키로 능력치 선택, Enter로 강화 / 마우스: 줄에 올리면 선택, 누르면 강화
-화면 위치는 아직 정하지 않음 -> WINDOW_POS 값만 바꾸면 됨
+화면 위치는 WINDOW_POS (화면 가운데)
 """
 from pathlib import Path
 
@@ -20,7 +20,7 @@ IMAGE_DIR = str(Path(__file__).resolve().parent.parent / 'sprites' / 'ui') + '/'
 WINDOW_POS = (game_framework.SCREEN_WIDTH // 2, game_framework.SCREEN_HEIGHT // 2)  # 화면 가운데
 
 
-# ---------------- 강화 비용 (임시) ----------------
+# ---------------- 강화 비용 (밸런스 문서 1장) ----------------
 BOMB_MAX_COSTS = (2000, 5000)      # 폭탄 개수 1->2, 2->3
 # 나머지: 한 단계 비용 x (현재 레벨 + 1) 골드 -> 레벨 L까지 누적 = 한 단계 x L(L+1)/2 (밸런스 문서 1장)
 COST_STEPS = {

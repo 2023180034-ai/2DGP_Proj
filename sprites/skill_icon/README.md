@@ -2,8 +2,7 @@
 
 `source/skill_icon.py`의 `SkillIcon`
 
-> **화면 위치와 쿨타임 시간은 아직 정하지 않았다.** 정해지면 `ICON_POS`와 `SkillIcon(..., cooldown=...)` 값만 바꾼다.
-> 지금 쿨타임은 임시로 8초.
+> 쿨타임은 `SkillIcon(..., cooldown=...)` 값 (연속 베기 8초). 게임에서는 `skill_hud.py`의 `SlotHud`가 화면 왼쪽 아래 X · C 칸에 그린다.
 
 ## 1. 파일 구성
 
@@ -36,7 +35,7 @@ from skill_icon import SkillIcon
 
 def init():
     global skill_icon
-    skill_icon = SkillIcon('slash', cooldown=8.0)     # TODO: 쿨타임 확정 후 수정
+    skill_icon = SkillIcon('slash', cooldown=8.0)     # 연속 베기 쿨타임 8초
 
 def handle_events():
     for e in get_events():
@@ -72,9 +71,9 @@ def draw():
 skill_icon = SkillIcon('fire', cooldown=12.0)         # skill_fire_icon.png 사용
 ```
 
-## 4. 위치 (추후 지정)
+## 4. 위치
 
 ```python
 # skill_icon.py
-ICON_POS = (1700, 120)    # TODO: 위치 확정 후 수정 (아이콘 가운데)
+ICON_POS = (1700, 120)    # 아이콘 가운데 (따로 쓸 때의 기본 위치)
 ```

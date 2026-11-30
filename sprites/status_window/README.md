@@ -2,8 +2,7 @@
 
 `source/status_window.py`의 `StatusWindow`
 
-> **화면 위치는 아직 정하지 않았다. 위치는 따로 알려 줄 예정이며,**
-> **정해지면 `status_window.py`의 `WINDOW_POS` 값만 바꾼다.** (지금 값은 1980×1080 화면 가운데, 임시)
+> 화면 위치는 `status_window.py`의 `WINDOW_POS` (화면 가운데). N 키로 열고 닫는다.
 
 ---
 
@@ -60,8 +59,8 @@ def init():
 
 def handle_events():
     for e in get_events():
-        if e.type == SDL_KEYDOWN and e.key == SDLK_c:
-            status.toggle()                      # C 키로 열기/닫기
+        if e.type == SDL_KEYDOWN and e.key == SDLK_n:
+            status.toggle()                      # N 키로 열기/닫기
         ...
 
 def draw():
@@ -81,21 +80,21 @@ def draw():
 
 빠진 키는 0레벨로 본다. 창이 닫혀 있으면 `draw()`는 아무것도 그리지 않는다.
 
-보스를 처치했을 때 특수 재화 추가 (획득량은 미정):
+보스를 처치했을 때 특수 재화 추가 (보스마다 그 보스의 재화 1개, 창에는 3종 합계):
 
 ```python
 if boss_hp_bar.is_dead():
-    progress.special += 1        # TODO: 보스별 획득량 확정 후 수정
+    progress.special += 1
 ```
 
 - 창이 열린 동안 게임을 멈추고 싶으면, 맵 선택 패널(M 키)처럼 `game_framework.push_mode()`로 별도 모드를 만들어 그 안에서 `draw()`하면 된다.
-- 열기 키(C)는 아직 개발 문서에 없는 임시 키다. 창 아래 'C 키로 닫기' 문구도 창 그림에 들어 있으므로, 키를 바꾸면 그림도 다시 만들어야 한다.
+- 열기 키는 N. 창 아래 'N 키로 닫기' 문구는 창 그림에 들어 있다 (`sprites/ui/make_stat_rows.py`가 고쳐 씀).
 
 ---
 
-## 4. 위치 (추후 지정)
+## 4. 위치
 
 ```python
 # status_window.py
-WINDOW_POS = (990, 540)   # TODO: 위치 확정 후 수정 (창 가운데)
+WINDOW_POS = (game_framework.SCREEN_WIDTH // 2, game_framework.SCREEN_HEIGHT // 2)  # 화면 가운데
 ```

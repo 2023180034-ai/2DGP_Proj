@@ -54,13 +54,13 @@ TURN_MARGIN = 1.2
 
 SPRITE_DIRECTORY = Path(__file__).resolve().parent.parent / "sprites" / "boss3"
 
-# ---------------- 스킬 1. 파이어 볼 (스프라이트 README 기준, 비어 있는 값은 임시) ----------------
+# ---------------- 스킬 1. 파이어 볼 (스프라이트 README 기준) ----------------
 # 멈춰서 입에 불을 모음(0~4) -> 5프레임에 플레이어 발밑을 노려 발사 (착탄 자리에 붉은 예고 원)
 # -> 날아가서 터짐(폭발 1~2프레임에 피해) -> 그 자리에 구덩이(crater)와 불 장판(초당 30)
 FIREBALL_CAST_FRAME_COUNT = 10
 FIREBALL_CAST_FPS = 10
 FIREBALL_FIRE_FRAME = 5
-FIREBALL_FIRST_DELAY = 3.0       # 보스3 맵에 들어오고 첫 사용까지 (임시)
+FIREBALL_FIRST_DELAY = 3.0       # 보스3 맵에 들어오고 첫 사용까지
 FIREBALL_COOLDOWN = 12.0         # 기획서
 FIREBALL_FLIGHT_TIME = 1.0       # 날아가는 시간 = 예고 시간 (기획서 1초, 거리와 상관없이 같게)
 FIREBALL_RADIUS_X = 280          # 폭발·불 장판·구덩이 가로 반지름 (기획 px)
@@ -102,7 +102,7 @@ BREATH_SOUND = "fire_breath"     # 불을 뿜기 시작할 때부터 5.5초 (뿜
 BREATH_END_TIME = 0.5            # 9~11 프레임
 BREATH_LOOP_FPS = 12
 BREATH_COOLDOWN = 15.0           # 기획서
-BREATH_FIRST_DELAY = 6.0         # 보스3 맵에 들어오고 첫 사용까지 (임시)
+BREATH_FIRST_DELAY = 6.0         # 보스3 맵에 들어오고 첫 사용까지
 BREATH_TICK = 0.5
 BREATH_TICK_DAMAGE = 30          # 0.5초마다 30 = 초당 60 (기획서)
 BREATH_CELL_W, BREATH_CELL_H = 208, 104   # 불길·예고 한 칸. 왼쪽 가운데가 입
@@ -110,7 +110,7 @@ BREATH_WARNING_FRAME_COUNT = 8
 # 원뿔 판정 (도트 원본 px, 드래곤과 같은 배율): breath_warning.png 그림에서 잰 값
 BREATH_LENGTH = 206              # 입에서 원뿔 끝까지
 BREATH_HALF_TAN = 0.2354         # 반각 약 13도
-BREATH_TURN_SPEED = math.radians(30)  # 원뿔이 플레이어를 따라 도는 속도 (초당, 임시)
+BREATH_TURN_SPEED = math.radians(30)  # 원뿔이 플레이어를 따라 도는 속도 (초당)
 # 원뿔은 시작할 때 보는 방향 기준 앞쪽 180도(좌우 90도) 안에서만 돈다. 뒤로 돌아가면 피할 수 있음
 BREATH_FRONT_HALF = math.pi / 2
 # 브레스를 쓸 차례인데 플레이어가 턱 밑(입보다 뒤)에 붙어 있으면, 플레이어를 바라본 채 뒷걸음질쳐
@@ -125,7 +125,7 @@ BREATH_USE_RANGE = 0.9           # 플레이어가 원뿔 길이의 이 비율 �
 # ---------------- 스킬 3. 낙하 (보스 3 스킬 기획서) ----------------
 # 도약 1.4초 (주변 예고 1초 뒤 2프레임에 땅을 박차며 주변 40) -> 공중 1초 (날갯짓, 플레이어를 봄)
 # -> 예고 2.5초 (플레이어 발밑을 따라다니는 원, 보스2 레인 샤워 원) -> 고정 0.5초
-# -> 낙하 0.3초 (원 안 150, 착지 충격 + 구덩이) -> 날개 접기 0.4초 (빈틈, 임시)
+# -> 낙하 0.3초 (원 안 150, 착지 충격 + 구덩이) -> 날개 접기 0.4초 (빈틈)
 # 공중에 있는 동안(높이 > 0)은 맞지 않고 몸 충돌도 없다. 원은 그림보다 아래로 눌린 타원(0.62배).
 DIVE_KICK_TIME = 1.0             # dragon_jump 0~1 (웅크림·날개 펼침) = 도약 범위 예고 (예전 0.4초, 피하기 힘들어 늘림)
 DIVE_TAKEOFF_TIME = 1.4          # 예고 1초 + 박차고 상승 0.4초 (기획서 0.8초에서 예고만 늘림), 2프레임에 박참 -> 3~7 상승
@@ -133,18 +133,18 @@ DIVE_AIR_TIME = 1.0              # 기획서 공중 1초
 DIVE_WARNING_TIME = 2.5          # 기획서 예고 2.5초 (원이 플레이어를 따라다님)
 DIVE_LOCK_TIME = 0.5             # 기획서 고정 0.5초
 DIVE_FALL_TIME = 0.3             # 기획서 낙하 0.3초 (dragon_dive 0~3), 끝나는 순간 4프레임 착지
-DIVE_RECOVER_TIME = 0.4          # dragon_dive 4~7 (임시)
+DIVE_RECOVER_TIME = 0.4          # dragon_dive 4~7
 DIVE_COOLDOWN = 18.0             # 기획서
-DIVE_FIRST_DELAY = 10.0          # 보스3 맵에 들어오고 첫 사용까지 (임시)
+DIVE_FIRST_DELAY = 10.0          # 보스3 맵에 들어오고 첫 사용까지
 DIVE_TAKEOFF_DAMAGE = 40         # 기획서
 DIVE_LANDING_DAMAGE = 150        # 기획서
 DIVE_HIT_WINDOW = 0.1            # 박참·착지 판정이 살아 있는 시간 (구르기 중이면 이 안에서 한 번 더 기회)
 # 범위 (도트 원본 px, 드래곤과 같은 배율). 세로는 탑뷰라 0.62배로 눌린 타원 (파이어 볼과 같음)
 DIVE_TAKEOFF_RADIUS = 120        # 몸 주변 (예전 90에서 늘림)
-DIVE_LANDING_RADIUS = 70         # 몸보다 조금 큼. 고정 뒤 0.8초 안에 걸어서 빠져나갈 수 있는 크기 (임시)
+DIVE_LANDING_RADIUS = 70         # 몸보다 조금 큼. 고정 뒤 0.8초 안에 걸어서 빠져나갈 수 있는 크기
 DIVE_SQUASH = 0.62
 DIVE_HOVER_HEIGHT = 300          # 공중 높이 (기준 화면 px, README 예시)
-DIVE_AIR_SPEED = 450             # 공중에서 원 쪽으로 따라가는 속도 (기준 화면 px/초, 플레이어 걷기 300보다 빠름, 임시)
+DIVE_AIR_SPEED = 450             # 공중에서 원 쪽으로 따라가는 속도 (기준 화면 px/초, 플레이어 걷기 300보다 빠름)
 JUMP_FRAME_COUNT = 8
 HOVER_FRAME_COUNT = 6
 HOVER_FPS = 10
@@ -169,7 +169,7 @@ SKY_BREATH_TIME = 1.0
 SKY_LAND_FALL_TIME = 0.5         # dragon_dive 0~3, 끝나는 순간 4프레임 착지
 SKY_LAND_RECOVER_TIME = 0.5      # dragon_dive 4~7 (착지 1초 = 0.5 + 0.5)
 SKY_COOLDOWN = 25.0              # 기획서
-SKY_FIRST_DELAY = 15.0           # 보스3 맵에 들어오고 첫 사용까지 (임시)
+SKY_FIRST_DELAY = 15.0           # 보스3 맵에 들어오고 첫 사용까지
 SKY_DAMAGE = 80                  # 1차 80 / 2차 80 (기획서), 각각 한 번
 SKY_BAND = 40                    # 띠 굵기 (도트 원본 px, 드래곤과 같은 배율 -> 기준 화면 120)
 SKY_CELL = 80                    # 네모 칸 (-> 기준 화면 240)
@@ -178,7 +178,7 @@ SKY_FLAME_FRAME_COUNT = 12
 SKY_FLAME_EDGE_TIME = 0.15       # 불길 0~2 붙음 / 9~11 꺼짐에 쓰는 시간
 SKY_FLAME_LOOP_FPS = 12
 SKY_EXIT_HEIGHT = 1100           # 이 높이(기준 화면 px)까지 올라가면 화면 밖 (그리지 않음)
-SKY_LAND_MIN, SKY_LAND_MAX = 350, 550   # 착지 자리: 플레이어 발에서 이 거리 (기준 화면 px, 임시)
+SKY_LAND_MIN, SKY_LAND_MAX = 350, 550   # 착지 자리: 플레이어 발에서 이 거리 (기준 화면 px)
 
 # ---------------- 스킬 5. 앞발 공격 (보스 3 스킬 기획서) ----------------
 # 예고 0.6초 (앞발을 치켜듦, 앞쪽 120도 부채꼴 예고) -> 공격 0.2초 (정점에서 멈칫 -> 내려침, 90)
@@ -189,7 +189,7 @@ SLAM_PAUSE_TIME = 0.1            # 4 정점에서 멈칫
 SLAM_HIT_TIME = 0.1              # 5 내려침 (피해 판정 + paw_impact)
 SLAM_RECOVER_TIME = 0.8          # 6~8
 SLAM_COOLDOWN = 6.0              # 기획서
-SLAM_FIRST_DELAY = 5.0           # 보스3 맵에 들어오고 첫 사용까지 (임시)
+SLAM_FIRST_DELAY = 5.0           # 보스3 맵에 들어오고 첫 사용까지
 SLAM_DAMAGE = 90                 # 기획서
 SLAM_RADIUS = 100                # 도트 원본 px (드래곤과 같은 배율)
 SLAM_HALF_ANGLE = math.radians(60)

@@ -2,12 +2,11 @@
 
 `source/upgrade_window.py`의 `UpgradeWindow`
 
-캐릭터 정보 창(`status_window.py`, C 키)과 **따로 쓰는 별도 창**이다.
+캐릭터 정보 창(`status_window.py`, N 키)과 **따로 쓰는 별도 창**이다.
 - 정보 창: 능력치·재화를 **보기만** 한다.
 - 강화 창: 골드를 써서 능력치를 **올린다**.
 
-> **화면 위치, 여는 키(U), 강화 비용은 아직 정하지 않은 임시 값이다.**
-> 정해지면 `WINDOW_POS`, `upgrade_cost()`만 바꾸면 된다. 키를 바꾸면 창 아래 'U 키로 닫기' 문구가 그림에 들어 있으므로 그림도 다시 만들어야 한다.
+> 화면 위치는 `WINDOW_POS` (화면 가운데), 강화 비용은 `upgrade_cost()`. 사망 화면 '강화', 포털을 탄 뒤, 엔딩 화면에서 열리고 U · ESC로 닫는다.
 
 ---
 
@@ -42,14 +41,14 @@ source/
 - 강화 성공: 그 줄이 0.25초 하얗게 번쩍인다.
 - 실패(골드 부족, 최대 레벨): 그 줄의 비용이 좌우로 흔들린다.
 
-### 강화 비용 (임시)
+### 강화 비용
 
 ```python
 def upgrade_cost(key, level):
-    return 100 * (level + 1)      # 0->1레벨 100골드, 1->2레벨 200골드 ...
+    return COST_STEPS[key] * (level + 1)   # 한 단계 비용 x (지금 레벨 + 1), 폭탄 개수만 2,000 -> 5,000
 ```
 
-개발 문서에 비용이 없어 임시로 넣었다. 능력치마다 다르게 하려면 `key`로 나눠서 쓰면 된다.
+능력치마다 한 단계 비용(`COST_STEPS`)이 다르다. 표와 까닭은 `밸런스 문서.md` 1장.
 
 ---
 
@@ -67,10 +66,10 @@ def init():
 
 def handle_events():
     for e in get_events():
-        if e.type == SDL_KEYDOWN and e.key == SDLK_c:
-            status.toggle()                          # C: 정보 창
+        if e.type == SDL_KEYDOWN and e.key == SDLK_n:
+            status.toggle()                          # N: 정보 창
         elif e.type == SDL_KEYDOWN and e.key == SDLK_u:
-            upgrade.toggle()                         # U: 강화 창 (임시 키)
+            upgrade.toggle()                         # U: 강화 창 닫기
         elif upgrade.visible:
             stat = upgrade.handle_event(e, levels, gold_ui)   # 위/아래 선택, Enter 강화
             if stat:
@@ -111,9 +110,9 @@ def apply_stats(self, levels):
 
 ---
 
-## 4. 위치 (추후 지정)
+## 4. 위치
 
 ```python
 # upgrade_window.py
-WINDOW_POS = (990, 540)   # TODO: 위치 확정 후 수정 (창 가운데)
+WINDOW_POS = (game_framework.SCREEN_WIDTH // 2, game_framework.SCREEN_HEIGHT // 2)  # 화면 가운데
 ```

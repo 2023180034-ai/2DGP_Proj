@@ -12,7 +12,7 @@
     skill_ready_flash.png      쿨타임이 끝날 때 번쩍임 (모든 스킬 공용)
 
 스킬을 판마다 갈아 끼울 수 있게, 그림 이름만 바꾸면 다른 스킬에도 그대로 쓴다.
-화면 위치는 아직 정하지 않음 -> ICON_POS 값만 바꾸면 됨
+게임에서는 skill_hud.py가 칸마다 위치를 정해 그림
 """
 from pathlib import Path
 
@@ -22,7 +22,7 @@ import game_framework
 
 IMAGE_DIR = str(Path(__file__).resolve().parent.parent / 'sprites' / 'ui') + '/'
 SCALE = 3
-ICON_POS = (1700, 120)             # TODO: 위치 확정 후 수정 (아이콘 가운데, 화면 좌표)
+ICON_POS = (1700, 120)             # 따로 쓸 때의 기본 위치 (아이콘 가운데, 화면 좌표)
 
 N = 32                             # 아이콘 원본 크기
 INNER = 4                          # 틀 두께 (경계 흰 줄은 틀 안쪽에만 그림)
