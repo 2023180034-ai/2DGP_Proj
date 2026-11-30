@@ -14,6 +14,7 @@ from boss import (
 )
 from boss2 import PILLAR_HOP_INTERVAL, RAIN_TICK_DAMAGE, Arrow, Boss2
 from boss_pointer import BossPointer
+from damage_text import DamageText
 import boss3 as boss3_module
 from boss3 import (
     BREATH_TICK_DAMAGE,
@@ -140,6 +141,8 @@ BOMB_KEY = pico2d.SDLK_d             # 폭탄 던지기
 STATUS_KEY = pico2d.SDLK_n           # 캐릭터 정보 창 (C는 두 번째 스킬 칸)
 PILLAR_HINT_TEXT = "보스가 올라탄 기둥을 부숴 떨어뜨리세요!"   # 보스2가 기둥 위에 있는 동안 화면 가운데 조금 위
 PILLAR_HINT_Y = 160
+DAMAGE_TEXT_HEAD = 40               # 받은 피해 숫자: 플레이어 그림 가운데에서 이만큼 위 (기준 화면 px)
+DAMAGE_TEXT_ABOVE = 20              # 입힌 피해 숫자: 맞은 자리에서 이만큼 위
 MATERIAL_MESSAGE_TIME = 3.0          # 보스를 잡으면 '○○ 획득!'을 보여 주는 시간
 BOMB_EXPLOSION_SOUND = "bomb_explode"   # 폭탄이 터질 때 (파이어 볼 쾅 + 방패 내려찍기 + 땅울림)
 NO_BOMB_TEXT = "폭탄이 없습니다!"
@@ -265,6 +268,7 @@ class IngameMode(game_framework.Mode):
         self.pillars = []
         self.pending_pillars = []       # 보스2 2페이즈에 솟아오를 기둥 자리 (월드 좌표, 아직 안 나온 것)
         self.hit_effects = []
+        self.damage_texts = []          # 피해 숫자 (입힌 피해·받은 피해, DamageText)
         self.items = []                 # 필드에 떨어진 아이템 (FieldItem)
         self.portal = None              # 보스를 잡으면 나타나는 다음 스테이지 포털
         self.ending_shown = False       # 보스3 포털을 타고 엔딩 화면을 띄웠는지
@@ -574,6 +578,8 @@ class IngameMode(game_framework.Mode):
         if player.hp < previous_player_hp:
             # 어떤 공격이든 체력이 깎이면 플레이어 몸 가운데에 피격 이펙트
             self.hit_effects.append(HitEffect(player.x, player.y, kind="player"))
+            head = player.y + DAMAGE_TEXT_HEAD * player.screen_scale
+            self.damage_texts.append(DamageText(player.x, head, previous_player_hp - player.hp, "hurt"))   # 받은 피해
             if not player.is_dead:
                 sound.play(PLAYER_HIT_SOUND)    # 죽는 한 방은 사망음만
         self._update_hit_effects()
@@ -1035,6 +1041,9 @@ class IngameMode(game_framework.Mode):
         for effect in self.hit_effects:
             effect.update()
         self.hit_effects = [e for e in self.hit_effects if not e.done]
+        for text in self.damage_texts:
+            text.update(game_framework.frame_time)
+        self.damage_texts = [t for t in self.damage_texts if not t.done]
 
     def _damage_boss(self, boss, amount, big_effect=False):
         dealt = boss.take_damage(amount)
@@ -1042,6 +1051,7 @@ class IngameMode(game_framework.Mode):
         if dealt:
             x, y = self._boss_hit_point(boss)
             self.hit_effects.append(HitEffect(x, y, big=big_effect))
+            self.damage_texts.append(DamageText(x, y + DAMAGE_TEXT_ABOVE * self.player.screen_scale, dealt, "big" if big_effect else "deal"))   # 입힌 피해
             sound.play(BOSS_HIT_SOUND)  # 보스1·2·3 모두, 실제로 피해가 들어갔을 때만
 
     def _boss_hit_point(self, boss):
@@ -1290,6 +1300,8 @@ class IngameMode(game_framework.Mode):
         )
         for effect in self.hit_effects:
             effect.draw()
+        for text in self.damage_texts:  # 피해 숫자: 타격 이펙트 위
+            text.draw(camera_x, camera_y)
         if self.demo or self.ending_shown or self.ui_hidden:
             return                     # 메인 화면 배경·엔딩 배경·보스 선택 뒤: UI 없음 (보스 체력바 이름 등)
         self.boss_pointer.draw(self.boss2, self.camera.x, self.camera.y, PILLAR_HOP_INTERVAL)
