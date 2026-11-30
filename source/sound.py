@@ -67,6 +67,23 @@ SFX_BASE_VOLUME = {
     "upgrade": 0.15,
     "unlock": 0.22,
     "reward": 0.26,
+    # 발소리: 받은 녹음에서 발걸음을 잘라 만듦 (sounds/tools/make_footsteps.py), 칼 소리보다 작게
+    "step_grass_1": 0.17,
+    "step_grass_2": 0.17,
+    "step_grass_3": 0.17,
+    "step_grass_4": 0.17,
+    "step_grass_run_1": 0.22,
+    "step_grass_run_2": 0.22,
+    "step_grass_run_3": 0.22,
+    "step_grass_run_4": 0.22,
+    "step_stone_1": 0.15,
+    "step_stone_2": 0.15,
+    "step_stone_3": 0.15,
+    "step_stone_4": 0.15,
+    "step_stone_run_1": 0.19,
+    "step_stone_run_2": 0.19,
+    "step_stone_run_3": 0.19,
+    "step_stone_run_4": 0.19,
 }
 
 # 배경음마다 기본 볼륨 (0.0 ~ 1.0), 실제 크기 = 기본 볼륨 x 음악 볼륨 x 전체 볼륨
@@ -118,6 +135,22 @@ SOUND_INFO = {
     "upgrade": ("강화 성공", "능력치 강화 성공", "sfx"),
     "unlock": ("스킬 해방", "강화 창 스킬 탭에서 해방했을 때", "sfx"),
     "reward": ("보스 재화 획득", "보스를 잡고 '○○ 획득!'이 뜰 때", "sfx"),
+    "step_grass_1": ("발소리 풀밭 걷기 1", "보스1 맵(풀밭)에서 걷기", "sfx"),
+    "step_grass_2": ("발소리 풀밭 걷기 2", "보스1 맵(풀밭)에서 걷기", "sfx"),
+    "step_grass_3": ("발소리 풀밭 걷기 3", "보스1 맵(풀밭)에서 걷기", "sfx"),
+    "step_grass_4": ("발소리 풀밭 걷기 4", "보스1 맵(풀밭)에서 걷기", "sfx"),
+    "step_grass_run_1": ("발소리 풀밭 달리기 1", "보스1 맵(풀밭)에서 달리기", "sfx"),
+    "step_grass_run_2": ("발소리 풀밭 달리기 2", "보스1 맵(풀밭)에서 달리기", "sfx"),
+    "step_grass_run_3": ("발소리 풀밭 달리기 3", "보스1 맵(풀밭)에서 달리기", "sfx"),
+    "step_grass_run_4": ("발소리 풀밭 달리기 4", "보스1 맵(풀밭)에서 달리기", "sfx"),
+    "step_stone_1": ("발소리 돌바닥 걷기 1", "보스2·3 맵(성 안 돌바닥)에서 걷기", "sfx"),
+    "step_stone_2": ("발소리 돌바닥 걷기 2", "보스2·3 맵(성 안 돌바닥)에서 걷기", "sfx"),
+    "step_stone_3": ("발소리 돌바닥 걷기 3", "보스2·3 맵(성 안 돌바닥)에서 걷기", "sfx"),
+    "step_stone_4": ("발소리 돌바닥 걷기 4", "보스2·3 맵(성 안 돌바닥)에서 걷기", "sfx"),
+    "step_stone_run_1": ("발소리 돌바닥 달리기 1", "보스2·3 맵(성 안 돌바닥)에서 달리기", "sfx"),
+    "step_stone_run_2": ("발소리 돌바닥 달리기 2", "보스2·3 맵(성 안 돌바닥)에서 달리기", "sfx"),
+    "step_stone_run_3": ("발소리 돌바닥 달리기 3", "보스2·3 맵(성 안 돌바닥)에서 달리기", "sfx"),
+    "step_stone_run_4": ("발소리 돌바닥 달리기 4", "보스2·3 맵(성 안 돌바닥)에서 달리기", "sfx"),
     "calm_music": ("잔잔한 배경음", "메인 화면·불러오기·설정 등 메뉴, 사망 후·강화 창", "music"),
     "boss1_music": ("보스1 전투 배경음", "보스1 맵에서 싸우는 동안 (죽으면 꺼짐)", "music"),
     "boss2_music": ("보스2 전투 배경음", "보스2 맵에서 싸우는 동안 (죽으면 꺼짐)", "music"),
@@ -188,7 +221,7 @@ def stop(channel, fade=0.15, name=None):
     pico2d_core.Mix_FadeOutChannel(channel, int(fade * 1000))
 
 
-NEW_SOUNDS = {"dash_whoosh", "guard_up", "guard_break", "bow_release", "bow_heavy", "bow_charge", "arrow_rain", "teleport", "heavy_swing", "boss_charge", "heavy_land", "wing_flap", "fire_burst", "stone_hit", "stone_break", "portal_open", "portal_enter", "item_land", "item_pickup", "heal", "bomb_throw", "bomb_explode", "stamina_out", "ui_deny", "ui_move", "upgrade", "unlock", "reward"}   # 사운드 테스트 룸에 '신규'로 표시
+NEW_SOUNDS = {"step_grass_1", "step_grass_2", "step_grass_3", "step_grass_4", "step_grass_run_1", "step_grass_run_2", "step_grass_run_3", "step_grass_run_4", "step_stone_1", "step_stone_2", "step_stone_3", "step_stone_4", "step_stone_run_1", "step_stone_run_2", "step_stone_run_3", "step_stone_run_4", "dash_whoosh", "guard_up", "guard_break", "bow_release", "bow_heavy", "bow_charge", "arrow_rain", "teleport", "heavy_swing", "boss_charge", "heavy_land", "wing_flap", "fire_burst", "stone_hit", "stone_break", "portal_open", "portal_enter", "item_land", "item_pickup", "heal", "bomb_throw", "bomb_explode", "stamina_out", "ui_deny", "ui_move", "upgrade", "unlock", "reward"}   # 사운드 테스트 룸에 '신규'로 표시
 
 UI_SOUNDS = ("ui_click", "ui_move", "ui_deny", "upgrade", "unlock")   # 화면이 바뀌거나 게임이 멈춰도 끊지 않는 소리 (버튼을 누르자마자 화면이 바뀌므로)
 

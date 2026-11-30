@@ -4,8 +4,15 @@
 IngameMode.update에서 매 프레임 update(ingame)을 부르고, 맵을 바꾸면 새로 만든다 (처음 프레임엔 소리 없음).
 소리 파일은 sounds/tools/make_sfx.py가 만든 것.
 """
+import random
+
 import sound
 import player_skills as ps
+from player import RUN_ANIMATION_FPS, WALK_ANIMATION_FPS
+
+STEP_EVERY = 4                       # 걷기·달리기 그림 8프레임 중 4프레임마다 발이 땅에 닿음 (한 바퀴에 두 걸음)
+STEP_VARIANTS = 4                    # 발소리 파일 수 (step_grass_1~4 등)
+STONE_MAPS = ("boss2", "boss3")      # 성 안 돌바닥 (나머지는 풀밭)
 
 GUARD_BREAK_AT = ps.GUARD_INVULNERABLE_TIME - ps.BARRIER_BREAK_TIME   # 막이 금 가기 시작하는 때
 
@@ -17,6 +24,7 @@ class SfxWatch:
         self.rain_started = set()
         self.pillars = {}
         self.items = set()
+        self.last_step = 0
 
     def _swap(self, key, value):
         old = self.prev.get(key)
@@ -33,6 +41,7 @@ class SfxWatch:
         if ingame.demo:
             return
         self._player(ingame.player)
+        self._footsteps(ingame.player, ingame.current_map_id)
         boss = ingame.boss
         if boss is not None and not boss.is_dead:
             self._boss1(boss)
@@ -60,6 +69,23 @@ class SfxWatch:
             sound.play("guard_break")
         if self._rise("tired", player.exhausted):
             sound.play("stamina_out")
+
+    def _footsteps(self, player, map_id):
+        """걷거나 달릴 때 발이 닿는 프레임마다 발소리 (풀밭 / 돌바닥, 달리면 빠르고 높은 소리)."""
+        walking = player.moving and player.visible and not player.rolling and not player.is_dead
+        if not walking:
+            self.prev["step"] = None
+            return
+        fps = RUN_ANIMATION_FPS if player.running else WALK_ANIMATION_FPS
+        beat = int(player.animation_time * fps) // STEP_EVERY
+        old = self._swap("step", beat)
+        if old is None or beat == old:
+            return
+        surface = "stone" if map_id in STONE_MAPS else "grass"
+        kind = "_run" if player.running else ""
+        k = random.choice([i for i in range(1, STEP_VARIANTS + 1) if i != self.last_step])   # 같은 소리 연달아 안 나게
+        self.last_step = k
+        sound.play(f"step_{surface}{kind}_{k}")
 
     # ---------- 보스1 방패병 ----------
     def _boss1(self, boss):
