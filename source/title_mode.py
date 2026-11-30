@@ -100,6 +100,8 @@ class TitleMode(game_framework.Mode):
         elif event.type in (pico2d.SDL_MOUSEMOTION, pico2d.SDL_MOUSEBUTTONDOWN):
             index = self._button_at(event.x, SCREEN_H - 1 - event.y)
             if index is not None:
+                if index != self.selected:
+                    sound.move()                # 마우스로 다른 버튼에 올림: 방향키와 같은 소리
                 self.selected = index
                 if event.type == pico2d.SDL_MOUSEBUTTONDOWN:
                     self.choose(BUTTONS[index][0])

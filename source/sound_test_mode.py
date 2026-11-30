@@ -90,6 +90,8 @@ class SoundTestMode(game_framework.Mode):
             self.scroll = max(0.0, min(self.max_scroll, self.scroll - event.y * WHEEL_STEP))
         elif event.type in (pico2d.SDL_MOUSEMOTION, pico2d.SDL_MOUSEBUTTONDOWN):
             thing = self._thing_at(event.x, SCREEN_H - 1 - event.y)
+            if thing is not None and thing != self.hover and event.type == pico2d.SDL_MOUSEMOTION:
+                sound.move()                    # 마우스로 다른 칸·버튼에 올림: 방향키와 같은 소리
             self.hover = thing
             if event.type != pico2d.SDL_MOUSEBUTTONDOWN or thing is None:
                 return

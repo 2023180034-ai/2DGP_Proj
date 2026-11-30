@@ -89,6 +89,8 @@ class GameOverUI:
             # (창 크기가 논리 해상도와 다르면 여기서 비율도 맞춰야 함)
             i = self._button_at(e.x, SCREEN_H - 1 - e.y)
             if i is not None:
+                if i != self.sel:
+                    sound.move()                # 마우스로 다른 버튼에 올림: 방향키와 같은 소리
                 self.sel = i
                 if e.type == SDL_MOUSEBUTTONDOWN:
                     sound.click()

@@ -8,11 +8,12 @@ import pico2d
 import game_framework
 import player_skills as ps
 import sound
-from confirm_dialog import BOLD_FONT, GOLD, WHITE, ConfirmDialog, draw_box, text_width
+from confirm_dialog import BOLD_FONT, GOLD, WHITE, ConfirmDialog, draw_box, inside, text_width
 from upgrade_window import WIN_H, WINDOW_POS
 
 TABS = (("stat", "능력치"), ("skill", "스킬"))
 TAB_W, TAB_H, TAB_GAP = 220, 64, 16
+CLOSE_W, CLOSE_H, CLOSE_GAP = 200, 60, 14     # 창 아래 [닫기] 버튼 (U·ESC와 같음)
 TAB_GRAY = (140, 134, 128)
 
 
@@ -62,6 +63,7 @@ class UpgradeMode(game_framework.Mode):
         self.enter_held = None  # Enter를 누르고 있는 시간 (안 누르면 None)
         self.next_repeat = 0.0
         self.tab = "stat"
+        self.hover = None       # 마우스가 올라간 탭 이름 또는 "close"
 
     def enter(self):
         from skill_tab import SkillTab
@@ -73,16 +75,52 @@ class UpgradeMode(game_framework.Mode):
     def exit(self):
         self.ingame_mode.upgrade_window.visible = False
 
+    @staticmethod
+    def tab_box(index):
+        cx, cy = WINDOW_POS
+        bottom = cy + WIN_H // 2 + 12
+        total = TAB_W * len(TABS) + TAB_GAP * (len(TABS) - 1)
+        left = cx - total / 2 + index * (TAB_W + TAB_GAP)
+        return left, bottom, left + TAB_W, bottom + TAB_H
+
+    @staticmethod
+    def close_box():
+        cx, cy = WINDOW_POS
+        top = cy - WIN_H // 2 - CLOSE_GAP
+        return cx - CLOSE_W / 2, top - CLOSE_H, cx + CLOSE_W / 2, top
+
+    def _close(self):
+        game_framework.pop_mode()
+        if self.on_close is not None:
+            self.on_close()
+
     def handle_event(self, event):
         if event.type == pico2d.SDL_KEYDOWN and event.key in (
             pico2d.SDLK_u,
             pico2d.SDLK_ESCAPE,
         ):
-            game_framework.pop_mode()
-            if self.on_close is not None:
-                self.on_close()
+            self._close()
             return
         ingame = self.ingame_mode
+        if event.type in (pico2d.SDL_MOUSEMOTION, pico2d.SDL_MOUSEBUTTONDOWN):
+            x, y = event.x, game_framework.SCREEN_HEIGHT - 1 - event.y
+            click = event.type == pico2d.SDL_MOUSEBUTTONDOWN
+            hover = "close" if inside(self.close_box(), x, y) else None
+            for index, (name, _) in enumerate(TABS):
+                if inside(self.tab_box(index), x, y):
+                    hover = name
+            if hover is not None and hover != self.hover:
+                sound.move()                    # 탭·닫기에 올림
+            self.hover = hover
+            if click and hover == "close":
+                sound.click()
+                self._close()
+                return
+            if click and hover in dict(TABS) and hover != self.tab:
+                sound.click()
+                self.tab = hover                # 탭 누르기
+                self.enter_held = None
+                return
         if event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_F3:
             ingame.add_cheat_gold()     # 개발용: 골드 10만 추가
             return
@@ -147,19 +185,21 @@ class UpgradeMode(game_framework.Mode):
         self._draw_tabs()
 
     def _draw_tabs(self):
-        """창 위쪽 탭: [능력치] [스킬]"""
-        cx, cy = WINDOW_POS
-        bottom = cy + WIN_H // 2 + 12
-        total = TAB_W * len(TABS) + TAB_GAP * (len(TABS) - 1)
-        left = cx - total / 2
-        for name, label in TABS:
+        """창 위쪽 탭: [능력치] [스킬] (누르면 바뀜), 창 아래 [닫기]"""
+        for index, (name, label) in enumerate(TABS):
             active = name == self.tab
-            box = (left, bottom, left + TAB_W, bottom + TAB_H)
-            color = GOLD if active else TAB_GRAY
+            box = self.tab_box(index)
+            color = GOLD if active or self.hover == name else TAB_GRAY
             draw_box(box, color, fill_alpha=235 if active else 190, thickness=5 if active else 3)
-            self.tab_font.draw(left + TAB_W / 2 - text_width(self.tab_font, label) / 2,
-                               bottom + TAB_H / 2, label, color if active else WHITE)
-            left += TAB_W + TAB_GAP
+            left, bottom, right, top = box
+            self.tab_font.draw((left + right) / 2 - text_width(self.tab_font, label) / 2,
+                               (bottom + top) / 2, label, color if active else WHITE)
+        box = self.close_box()
+        color = GOLD if self.hover == "close" else WHITE
+        draw_box(box, color, fill_alpha=220, thickness=4)
+        left, bottom, right, top = box
+        label = "닫기"
+        self.tab_font.draw((left + right) / 2 - text_width(self.tab_font, label) / 2, (bottom + top) / 2, label, color)
 
 
 class ExitConfirmMode(game_framework.Mode):

@@ -84,13 +84,18 @@ class BossSelectMode(game_framework.Mode):
         elif event.type in (pico2d.SDL_MOUSEMOTION, pico2d.SDL_MOUSEBUTTONDOWN):
             x, y = event.x, SCREEN_H - 1 - event.y
             click = event.type == pico2d.SDL_MOUSEBUTTONDOWN
-            self.hover = "back" if inside(BACK_BOX, x, y) else None
+            hover = "back" if inside(BACK_BOX, x, y) else None
+            if hover is not None and hover != self.hover:
+                sound.move()                    # 마우스로 뒤로가기에 올림
+            self.hover = hover
             if click and self.hover == "back":
                 self._back()
                 return
             for index in range(len(BOSSES)):
                 if inside(_box(index), x, y):
                     if index in unlocked:
+                        if index != self.selected:
+                            sound.move()           # 마우스로 다른 칸에 올림: 방향키와 같은 소리
                         self.selected = index      # 마우스를 올리면 고름
                         if click:
                             self._start()          # 누르면 그 보스와 시작

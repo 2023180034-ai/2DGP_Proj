@@ -6,10 +6,12 @@
     [브레스]          드래곤의 숨결 1 + 10,000 골드
 
 조작: 위/아래 = 고르기, Enter = 해방, X / C = 그 칸에 넣기 (이미 그 칸에 있으면 빼기, 다른 칸에 있으면 서로 바꿈)
+마우스: 줄에 올리면 고르기, 해방 전 줄을 누르면 해방, 해방한 줄 오른쪽 [X] [C] 버튼을 누르면 그 칸에 넣기(빼기)
 창 크기·위치는 능력치 탭(upgrade_window.py) 그림과 같게 맞춤.
 """
 import pico2d
 import pico2d.pico2d as pico2d_core
+from confirm_dialog import inside
 
 import game_framework
 import sound
@@ -30,6 +32,7 @@ ROW_TOP = 96                 # 창 위에서 첫 줄 위쪽까지
 ROW_H, ROW_GAP = 100, 10
 ICON = 76                    # 아이콘 그리는 크기
 FLASH_TIME = 0.3
+SLOT_W, SLOT_H, SLOT_GAP = 48, 44, 10   # 해방한 줄 오른쪽 [X] [C] 버튼
 FAIL_TIME = 0.35
 
 
@@ -102,9 +105,28 @@ class SkillTab:
         else:
             slots[slot] = name
 
+    # ---------- 배치 ----------
+    @staticmethod
+    def row_box(index):
+        cx, cy = WINDOW_POS
+        left, right = cx - WIN_W // 2, cx + WIN_W // 2
+        top = cy + WIN_H // 2
+        row_top = top - ROW_TOP - index * (ROW_H + ROW_GAP)
+        return left + 24, row_top - ROW_H, right - 24, row_top
+
+    @classmethod
+    def slot_box(cls, index, slot):
+        """해방한 줄 오른쪽 [X] [C] 버튼 (C가 가장 오른쪽)."""
+        left, bottom, right, top = cls.row_box(index)
+        mid = (bottom + top) / 2
+        r = right - 24 - (0 if slot == "c" else SLOT_W + SLOT_GAP)
+        return r - SLOT_W, mid - SLOT_H / 2, r, mid + SLOT_H / 2
+
     # ---------- 입력 ----------
     def handle_event(self, event, ingame):
         """바뀐 것이 있으면 True (저장)."""
+        if event.type in (pico2d.SDL_MOUSEMOTION, pico2d.SDL_MOUSEBUTTONDOWN):
+            return self._mouse(event, ingame)
         if event.type != pico2d.SDL_KEYDOWN:
             return False
         name = ps.SKILL_ORDER[self.sel]
@@ -128,6 +150,26 @@ class SkillTab:
             return True
         return False
 
+    def _mouse(self, event, ingame):
+        x, y = event.x, game_framework.SCREEN_HEIGHT - 1 - event.y
+        index = next((i for i in range(len(ps.SKILL_ORDER)) if inside(self.row_box(i), x, y)), None)
+        if index is None:
+            return False
+        if index != self.sel:
+            sound.move()                        # 다른 줄에 올림: 방향키와 같은 소리
+            self.sel = index
+        if event.type != pico2d.SDL_MOUSEBUTTONDOWN:
+            return False
+        name = ps.SKILL_ORDER[index]
+        if name in ingame.unlocked_skills:
+            for slot in ("x", "c"):
+                if inside(self.slot_box(index, slot), x, y):
+                    self._assign(name, slot, ingame)
+                    sound.click()
+                    return True
+            return False
+        return self._unlock(name, ingame)       # 해방 전 줄을 누르면 해방 (Enter와 같음)
+
     def update(self):
         dt = game_framework.frame_time
         self.flash_t = max(0.0, self.flash_t - dt)
@@ -144,8 +186,8 @@ class SkillTab:
         title = "스킬 해방 · 장착"
         self.title_font.draw(cx - text_width(self.title_font, title) / 2, top - 48, title, GOLD)
         for index, name in enumerate(ps.SKILL_ORDER):
-            row_top = top - ROW_TOP - index * (ROW_H + ROW_GAP)
-            box = [left + 24, row_top - ROW_H, right - 24, row_top]
+            box = list(self.row_box(index))
+            row_top = box[3]
             selected = index == self.sel
             if selected and self.fail_t > 0:
                 dx = int(6 * self.fail_t / FAIL_TIME) * (1 if int(self.fail_t * 40) % 2 else -1)
@@ -162,7 +204,7 @@ class SkillTab:
             text_x = box[0] + 40 + ICON
             self.name_font.draw(text_x, mid + 22, ps.SKILL_NAMES[name], WHITE if unlocked else DIM)
             self.info_font.draw(text_x, mid - 20, ps.SKILL_INFO[name], DIM)
-            self._draw_state(name, ingame, unlocked, box[2] - 24, mid)
+            self._draw_state(name, ingame, unlocked, box[2] - 24, mid, index)
         # 아래: 가진 재화
         y = bottom + 118
         gold = f"골드 {int(ingame.gold_ui.gold):,}"
@@ -173,27 +215,24 @@ class SkillTab:
             text = f"{ps.MATERIAL_NAMES[material]} {ingame.materials.get(material, 0)}"
             self.cost_font.draw(x, y, text, PURPLE)
             x += text_width(self.cost_font, text) + 34
-        hint = self.message if self.message_t > 0 else "↑↓ 고르기 · Enter 해방 · X / C 칸에 넣기(빼기) · ← → 탭"
+        hint = self.message if self.message_t > 0 else "↑↓ 고르기 · Enter(클릭) 해방 · X / C 칸에 넣기(빼기) · ← → 탭"
         self.info_font.draw(cx - text_width(self.info_font, hint) / 2, bottom + 34, hint,
                             (RED if self.fail_t > 0 else GREEN) if self.message_t > 0 else DIM)
 
-    def _draw_state(self, name, ingame, unlocked, right, mid):
-        """오른쪽: 넣은 칸(X·C) 또는 해방 비용."""
+    def _draw_state(self, name, ingame, unlocked, right, mid, index):
+        """오른쪽: 해방했으면 [X] [C] 버튼 (넣은 칸은 밝게, 누르면 넣기·빼기), 아니면 해방 비용."""
         if unlocked:
-            slots = [ps.SLOT_LABELS[s] for s in ("x", "c") if ingame.slots.get(s) == name]
-            if not slots:
-                text = "해방됨"
-                self.badge_font.draw(right - text_width(self.badge_font, text), mid, text, GREEN)
-                return
-            x = right
-            for label in reversed(slots):
-                w = max(44, text_width(self.badge_font, label) + 20)
-                pico2d.draw_rectangle(x - w, mid - 22, x, mid + 22, 40, 36, 48, 255, True)
-                draw_box((x - w, mid - 22, x, mid + 22), (214, 196, 150), thickness=2)
-                self.badge_font.draw(x - w / 2 - text_width(self.badge_font, label) / 2, mid, label, (240, 232, 214))
-                x -= w + 10
+            for slot in ("x", "c"):
+                left, bottom, r, top = self.slot_box(index, slot)
+                label = ps.SLOT_LABELS[slot]
+                on = ingame.slots.get(slot) == name
+                pico2d.draw_rectangle(left, bottom, r, top, *((40, 36, 48) if on else (24, 22, 28)), 255, True)
+                draw_box((left, bottom, r, top), (214, 196, 150) if on else (90, 86, 96), thickness=2)
+                self.badge_font.draw((left + r) / 2 - text_width(self.badge_font, label) / 2, mid, label,
+                                     (240, 232, 214) if on else GRAY)
             text = "칸"
-            self.info_font.draw(x - text_width(self.info_font, text), mid, text, DIM)
+            left = self.slot_box(index, "x")[0]
+            self.info_font.draw(left - 12 - text_width(self.info_font, text), mid, text, DIM)
             return
         material, count, gold = ps.UNLOCK_COSTS[name]
         have = ingame.materials.get(material, 0) >= count

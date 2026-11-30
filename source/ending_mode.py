@@ -70,6 +70,8 @@ class EndingMode(game_framework.Mode):
             x, y = event.x, SCREEN_H - 1 - event.y
             for index in range(len(BUTTONS)):
                 if inside(_button_box(index), x, y):
+                    if index != self.selected:
+                        sound.move()            # 마우스로 다른 버튼에 올림: 방향키와 같은 소리
                     self.selected = index
                     if event.type == pico2d.SDL_MOUSEBUTTONDOWN:
                         self._choose(BUTTONS[index][0])

@@ -179,7 +179,10 @@ class SettingsMode(game_framework.Mode):
             self.mouse = (event.x, SCREEN_H - 1 - event.y)
             if self.dragging:
                 self._set_volume_from_x(self.dragging, self.mouse[0])
-            self.hover = self._thing_at(*self.mouse)
+            hover = self._thing_at(*self.mouse)
+            if hover is not None and hover != self.hover and not self.dragging:
+                sound.move()                    # 마우스로 다른 항목에 올림: 방향키와 같은 소리
+            self.hover = hover
         elif event.type == pico2d.SDL_MOUSEBUTTONDOWN:
             self.mouse = (event.x, SCREEN_H - 1 - event.y)
             self._click(*self.mouse)

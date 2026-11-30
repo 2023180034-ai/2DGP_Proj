@@ -68,6 +68,8 @@ class ConfirmDialog:
             x, y = event.x, SCREEN_H - 1 - event.y
             for name, box in (("yes", YES_BOX), ("no", NO_BOX)):
                 if inside(box, x, y):
+                    if name != self.choice:
+                        sound.move()            # 마우스로 다른 버튼에 올림
                     self.choice = name
                     if event.type == pico2d.SDL_MOUSEBUTTONDOWN:
                         sound.click()

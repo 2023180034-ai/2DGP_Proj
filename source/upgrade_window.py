@@ -5,12 +5,12 @@
   -> 두 창의 숫자가 항상 같음
 - 글자(제목·이름·머리말)는 창 그림에 들어 있고, 숫자만 코드에서 그림 -> 폰트 파일 필요 없음
 
-조작: 위/아래 방향키로 능력치 선택, Enter로 강화
+조작: 위/아래 방향키로 능력치 선택, Enter로 강화 / 마우스: 줄에 올리면 선택, 누르면 강화
 화면 위치는 아직 정하지 않음 -> WINDOW_POS 값만 바꾸면 됨
 """
 from pathlib import Path
 
-from pico2d import load_image, SDL_KEYDOWN, SDLK_UP, SDLK_DOWN, SDLK_RETURN
+from pico2d import load_image, SDL_KEYDOWN, SDL_MOUSEBUTTONDOWN, SDL_MOUSEMOTION, SDLK_UP, SDLK_DOWN, SDLK_RETURN
 
 import game_framework
 import sound
@@ -36,6 +36,7 @@ def upgrade_cost(key, level):
 WIN_W, WIN_H = 760, 698            # 7번째 줄(폭탄 개수)을 끼워 넣어 58px 늘어남
 ROW0, ROW_H = 168, 58              # 첫 줄 가운데 y, 줄 간격
 ROW_LEFT = 24                      # 선택 표시(712x52) 왼쪽 x
+ROW_W = 712                        # 줄 폭 (마우스 판정)
 LV_X = 284                         # 레벨 숫자 왼쪽 x
 CUR_RIGHT = 430                    # 현재 값 오른쪽 끝 x
 NEXT_RIGHT = 566                   # 강화 후 값 오른쪽 끝 x
@@ -73,11 +74,31 @@ class UpgradeWindow:
         self.visible = not self.visible
 
     # ---------- 입력 ----------
+    def row_at(self, x, y):
+        """화면 좌표 (x, y)가 몇 번째 능력치 줄 위인지 (아니면 None)."""
+        for i in range(len(STAT_RULES)):
+            left, cy = self._at(ROW_LEFT, ROW0 + i * ROW_H)
+            if left <= x <= left + ROW_W and cy - ROW_H / 2 <= y <= cy + ROW_H / 2:
+                return i
+        return None
+
     def handle_event(self, e, levels, wallet):
         """창이 열려 있을 때만 처리. 강화에 성공하면 능력치 키('hp' 등)를 돌려줌, 아니면 None
         levels: {'hp': 3, ...} -> 성공하면 이 딕셔너리의 레벨을 1 올림
         wallet: .gold 와 .spend(amount) 가 있는 객체 (GoldDisplay 그대로 넘기면 됨)"""
-        if not self.visible or e.type != SDL_KEYDOWN:
+        if not self.visible:
+            return None
+        if e.type in (SDL_MOUSEMOTION, SDL_MOUSEBUTTONDOWN):
+            row = self.row_at(e.x, game_framework.SCREEN_HEIGHT - 1 - e.y)
+            if row is None:
+                return None
+            if row != self.sel:
+                sound.move()                   # 다른 줄에 올림: 방향키와 같은 소리
+                self.sel = row
+            if e.type == SDL_MOUSEBUTTONDOWN:
+                return self.try_upgrade(levels, wallet)   # 누르면 그 줄 강화 (Enter와 같음)
+            return None
+        if e.type != SDL_KEYDOWN:
             return None
         if e.key == SDLK_UP:
             self.sel = (self.sel - 1) % len(STAT_RULES)
