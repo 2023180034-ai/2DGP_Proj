@@ -145,10 +145,9 @@ BOSS2_SKILL_GAP = 4.0            # 기술이 끝나고 다음 기술까지 최�
 SPRITE_DIRECTORY = Path(__file__).resolve().parent.parent / "sprites" / "boss2"
 
 # ---------------- 2페이즈 (체력 절반 이하) ----------------
-# 체력이 절반 이하가 되면, 쓰던 기술이 끝나는 대로 그 자리에서 기둥 소환 동작 (boss2_summon_p2.png 12프레임):
-#   0~2 활을 하늘로 들어 올림 -> 3~6 색이 핏빛으로 바뀌며 붉은 기운이 몸을 감쌈
-#   -> 7 하늘로 한 발 ('쾅') -> 8~11 활을 내림. 기둥은 이때 나오지 않고 기둥 스킬에서 소환
-# 소환하는 동안은 맞지 않음. 그 뒤로는 모든 동작이 2페이즈 그림 (sprites/boss2/phase2/*_p2.png, 색만 바뀐 같은 칸 배치)
+# 체력이 절반 이하가 되면, 쓰던 기술이 끝나는 대로 바로 2페이즈 그림으로 바뀜 (변신 동작·소리 없음, _enter_phase2)
+#   (예전엔 이때 boss2_summon_p2.png 소환 동작 + '쾅'이 나왔음. 하늘로 쏘는 동작과 '쾅'은 이제 기둥 스킬에서만)
+# 그 뒤로는 모든 동작이 2페이즈 그림 (sprites/boss2/phase2/*_p2.png, 색만 바뀐 같은 칸 배치)
 PHASE2_HP_RATIO = 0.5
 SUMMON_FRAME_COUNT = 12
 SUMMON_FPS = 8                   # 1.5초
@@ -650,7 +649,7 @@ class Boss2:
             and not self.using_skill
             and self.hp <= self.max_hp * PHASE2_HP_RATIO
         ):
-            self._start_summon(player)    # 쓰던 기술이 끝나면 그 자리에서 2페이즈 변신
+            self._enter_phase2()          # 쓰던 기술이 끝나면 바로 2페이즈 (하늘로 쏘는 동작·'쾅' 소리 없이)
         elif self.pillar_state is not None:
             self._update_pillar_skill(player, delta_time)
         elif self.casting == "rain":
@@ -780,6 +779,14 @@ class Boss2:
         return min(FALL_FRAME_COUNT - 1, 8 + int(t / FALL_GETUP_TIME * 2))
 
     # ---------- 2페이즈: 기둥 소환 ----------
+    def _enter_phase2(self):
+        """2페이즈로: 그림만 2페이즈로 바꾸고 기둥 스킬 쿨타임 시작 (하늘로 쏘는 소환 동작과 '쾅' 소리는 기둥 스킬에서만)."""
+        self.phase = 2
+        self.pillars_called = True
+        self.pillar_cooldown = PILLAR_FIRST_DELAY_P2
+        for name, image in self.phase2_sprites.items():
+            setattr(self, f"{name}_sprite", image)
+
     def _start_summon(self, player):
         foot_x, foot_y = player.hitbox_center
         self._face(foot_x - self.x, foot_y - self.y)

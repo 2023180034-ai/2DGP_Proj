@@ -15,6 +15,7 @@ from boss import (
 from boss2 import PILLAR_HOP_INTERVAL, RAIN_TICK_DAMAGE, Arrow, Boss2
 from boss_pointer import BossPointer
 from damage_text import DamageText
+from boss_intro import BossIntro
 import boss3 as boss3_module
 from boss3 import (
     BREATH_TICK_DAMAGE,
@@ -143,6 +144,7 @@ PILLAR_HINT_TEXT = "보스가 올라탄 기둥을 부숴 떨어뜨리세요!"   
 PILLAR_HINT_Y = 160
 DAMAGE_TEXT_HEAD = 40               # 받은 피해 숫자: 플레이어 그림 가운데에서 이만큼 위 (기준 화면 px)
 DAMAGE_TEXT_ABOVE = 20              # 입힌 피해 숫자: 맞은 자리에서 이만큼 위
+INTRO_BOSS2_BODY = 45               # 등장 연출: 궁수 발에서 이만큼(도트 원본 px x 보스 배율) 위를 비춤
 MATERIAL_MESSAGE_TIME = 3.0          # 보스를 잡으면 '○○ 획득!'을 보여 주는 시간
 BOMB_EXPLOSION_SOUND = "bomb_explode"   # 폭탄이 터질 때 (파이어 볼 쾅 + 방패 내려찍기 + 땅울림)
 NO_BOMB_TEXT = "폭탄이 없습니다!"
@@ -164,6 +166,7 @@ PORTAL_SPOT_STEP = 24                # 쓰러진 자리가 막혀 있으면(드�
 
 # 보스를 깨면 저장되는 이름 (맵 -> 보스 이름)
 BOSS_NAMES = {"boss1": "보스 1", "boss2": "보스 2", "boss3": "보스 3"}
+INTRO_NAMES = {"boss1": "방패병", "boss2": "궁수", "boss3": "드래곤"}   # 등장 연출에 띄우는 이름 (boss_intro.py)
 
 
 class IngameMode(game_framework.Mode):
@@ -362,6 +365,7 @@ class IngameMode(game_framework.Mode):
         )
         self.camera.reset(self.player.x, self.player.y)
         self.current_map_id = map_id
+        self.intro = None               # 보스 등장 연출 (보스 맵을 시작할 때마다)
         self.background = background
         self.boss = boss
         self.player_hp_bar = PlayerHpBar(self.player)
@@ -385,6 +389,7 @@ class IngameMode(game_framework.Mode):
         self.material_message = None
         self.dash_hud.reset()
         self.bomb_hud.reset()
+        self._start_intro()             # 보스 등장 연출 (처음 도전·다시 도전 모두)
 
     def handle_event(self, event):
         if event.type == pico2d.SDL_KEYUP:
@@ -420,6 +425,8 @@ class IngameMode(game_framework.Mode):
                 self.reset_map(MAP_KEYS[event.key])
         elif event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_m:
             game_framework.push_mode(MapSelectMode(self))
+        elif self.intro is not None and event.type != pico2d.SDL_KEYUP:
+            pass                        # 보스 등장 연출 중엔 조작 없음 (키를 뗀 것만 받아서 눌린 채로 남지 않게)
         elif (
             not self.player.is_dead
             and event.type == pico2d.SDL_KEYDOWN
@@ -505,6 +512,9 @@ class IngameMode(game_framework.Mode):
             self.game_over.update()
             self.gold_ui.update()
             self._update_hit_effects()
+            return
+        if self.intro is not None:
+            self._update_intro(delta_time)
             return
 
         player = self.player
@@ -1045,6 +1055,37 @@ class IngameMode(game_framework.Mode):
             text.update(game_framework.frame_time)
         self.damage_texts = [t for t in self.damage_texts if not t.done]
 
+    # ---------- 보스 등장 연출 ----------
+    def _start_intro(self):
+        """보스 맵을 시작할 때마다 등장 연출 (처음 도전·다시 도전·다음 스테이지 모두)."""
+        boss = self.boss or self.boss2 or self.boss3
+        name = INTRO_NAMES.get(self.current_map_id)
+        if self.demo or boss is None or name is None:
+            return
+        if self.boss3 is not None:                      # 드래곤: 몸 가운데
+            left, bottom, right, top = self.boss3.hurt_box()
+            focus = ((left + right) / 2, (bottom + top) / 2)
+        elif self.boss2 is not None:                    # 궁수: 발에서 몸 가운데까지 올림
+            focus = (self.boss2.x, self.boss2.y + INTRO_BOSS2_BODY * self.boss2.sprite_scale)
+        else:
+            focus = (boss.x, boss.y)
+        self.intro = BossIntro(name, (self.player.x, self.player.y), focus)
+        self.player.clear_input()
+
+    def _update_intro(self, delta_time):
+        """연출 동안: 카메라만 움직이고 플레이어·보스는 멈춤 (서 있는 숨쉬기 동작만)."""
+        intro = self.intro
+        intro.update(delta_time, (self.player.x, self.player.y))
+        self.player.animation_time += delta_time
+        for boss in (self.boss, self.boss2, self.boss3):
+            if boss is not None and hasattr(boss, "animation_time"):
+                boss.animation_time += delta_time
+        self.camera.reset(*intro.camera_target())
+        self.gold_ui.update()
+        if intro.done:
+            self.intro = None
+            self.camera.reset(self.player.x, self.player.y)
+
     def _damage_boss(self, boss, amount, big_effect=False):
         dealt = boss.take_damage(amount)
         self.run_damage += dealt
@@ -1328,4 +1369,6 @@ class IngameMode(game_framework.Mode):
         self.game_over.draw()
         # 골드는 사망 화면(어두운 막) 위에 그려서 계속 또렷하게 보이게 한다.
         self.gold_ui.draw()
+        if self.intro is not None:      # 보스 등장 연출: 오른쪽 가운데 이름 + 밑줄
+            self.intro.draw()
         self.key_help.draw()            # F1 개발용 키 설명 (맨 위)
