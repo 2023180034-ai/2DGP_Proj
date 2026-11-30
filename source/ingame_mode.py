@@ -45,7 +45,7 @@ from player import (
     SKILL_HIT_FRAMES,
     Player,
 )
-from bomb import DAMAGE as BOMB_DAMAGE, THROW_DISTANCE as BOMB_THROW_DISTANCE, ThrownBomb
+from bomb import THROW_DISTANCE as BOMB_THROW_DISTANCE, ThrownBomb
 from heal_effect import HealEffect
 from item import KINDS as ITEM_KINDS, FieldItem
 from key_help import KeyHelp
@@ -135,7 +135,7 @@ PLAYER_DEATH_SOUND = "player_death"  # 플레이어가 죽을 때 (sounds/player
 ITEM_DROP_INTERVAL = (20.0, 40.0)    # 다음 아이템이 떨어지기까지 (초, 이 사이에서 무작위)
 ITEM_DROP_DISTANCE = (150, 450)      # 플레이어 발에서 떨어지는 자리까지 (기획 px, 이 사이에서 무작위)
 ITEM_SPOT_TRIES = 40                 # 벽·장애물이 아닌 자리를 찾을 때 시도 횟수
-HEAL_AMOUNT = 50                     # 회복 물약: 체력 회복량 (최대 체력을 넘지 않음)
+# 회복 물약 회복량은 능력치 '물약 회복량' (Player.heal_amount, 기본 50), 폭탄 피해는 '폭탄 피해' (Player.bomb_damage, 기본 300)
 BOMB_KEY = pico2d.SDLK_d             # 폭탄 던지기
 STATUS_KEY = pico2d.SDLK_n           # 캐릭터 정보 창 (C는 두 번째 스킬 칸)
 PILLAR_HINT_TEXT = "보스가 올라탄 기둥을 부숴 떨어뜨리세요!"   # 보스2가 기둥 위에 있는 동안 화면 가운데 조금 위
@@ -611,6 +611,7 @@ class IngameMode(game_framework.Mode):
         for slot, hud in self.slot_huds.items():
             name = self.slots.get(slot)
             hud.update(name, player.cooldown_of(name) if name else 0.0)
+        self.dash_hud.icon.cooldown = player.dash_cooldown_max   # 강화로 쿨타임이 짧아지면 표시도 그 길이로
         self.dash_hud.update(player.dash_cooldown)
         if self.material_message is not None:
             text, left = self.material_message
@@ -683,7 +684,7 @@ class IngameMode(game_framework.Mode):
             player.bombs = min(player.bomb_max, player.bombs + 1)
         elif kind == "heal":
             sound.play("heal")
-            player.hp = min(player.max_hp, player.hp + HEAL_AMOUNT)
+            player.hp = min(player.max_hp, player.hp + player.heal_amount)
             scale = player.collision_radius / PLAYER_COLLISION_RADIUS
             self.heal_effects.append(HealEffect(player, scale))
 
@@ -738,7 +739,7 @@ class IngameMode(game_framework.Mode):
             else:                                           # 보스1: 몸 가운데 (플레이어 몸 가운데 높이로 비교)
                 hit = math.hypot(boss.x - x, boss.y - (y + body_offset)) <= radius + boss.collision_radius
             if hit:
-                self._damage_boss(boss, BOMB_DAMAGE, big_effect=True)
+                self._damage_boss(boss, player.bomb_damage, big_effect=True)
         for pillar in self.pillars:
             if not pillar.alive:
                 continue

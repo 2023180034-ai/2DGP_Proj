@@ -26,7 +26,7 @@ DASH_DISTANCE = 200  # 가는 거리 (예전 구르기 300의 2/3)
 DASH_BURST_TIME = 0.1  # 이 시간 안에 거의 다 감 (처음이 가장 빠름)
 DASH_DURATION = 0.35  # 대쉬 동작 전체 (이 동안 다른 행동 못 함)
 DASH_INVULNERABLE_TIME = 0.5  # 무적 시간 (예전 구르기와 같아서 보스 공격 피하기는 그대로)
-DASH_COOLDOWN = 5.0  # 대쉬 쿨타임 (초, 시작할 때부터 셈)
+DASH_COOLDOWN = 5.0  # 대쉬 쿨타임 기본값 (초, 시작할 때부터 셈, 강화하면 줄어듦: status_window의 'dash_cd')
 DASH_BURST_FRAMES = (3, 4)  # 대쉬 그림에서 쓰는 프레임: 튀어 나갈 때(질주)
 DASH_STOP_FRAMES = (7, 8, 9)  # 멈춰 설 때(제동 -> 대기)
 DASH_GHOST_COUNT = 4  # 출발점부터 지나온 길에 남는 잔상 수
@@ -250,6 +250,9 @@ class Player:
         )
         self.gold_rate = value('gold_rate')
         self.bomb_max = int(value('bomb_max'))  # 들 수 있는 폭탄 수
+        self.dash_cooldown_max = value('dash_cd')  # 대쉬 쿨타임 (강화하면 줄어듦)
+        self.bomb_damage = int(value('bomb_dmg'))  # 폭탄 한 방 피해
+        self.heal_amount = int(value('heal'))  # 물약 회복량
         self.bombs = min(self.bombs, self.bomb_max)
 
     @property
@@ -421,7 +424,7 @@ class Player:
         self.roll_elapsed = 0
         self.dash_age = 0.0
         self.dash_start = (self.x, self.y)
-        self.dash_cooldown = DASH_COOLDOWN
+        self.dash_cooldown = self.dash_cooldown_max
 
     def _start_attack(self):
         if self.rolling or self.attacking or self.skill_attacking or self.casting:

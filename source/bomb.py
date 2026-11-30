@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ITEM_DIR = ROOT / "sprites" / "item"
 EXPLOSION_PATH = ROOT / "sprites" / "effect" / "bomb_explosion" / "bomb_explosion.png"
 
-DAMAGE = 300
+DAMAGE = 300                 # 기본값 (실제 피해는 능력치 "폭탄 피해", Player.bomb_damage)
 THROW_DISTANCE = 300         # 던지는 거리 (기획 px)
 FLIGHT_TIME = 0.5            # 날아가는 시간
 ARC_HEIGHT = 110             # 포물선 가장 높은 곳 (기획 px)

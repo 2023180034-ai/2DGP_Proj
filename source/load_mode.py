@@ -60,6 +60,9 @@ STAT_LABELS = {
     "move_speed": "이동 속도",
     "gold_rate": "골드 획득",
     "bomb_max": "폭탄 개수",
+    "dash_cd": "대쉬 쿨타임",
+    "bomb_dmg": "폭탄 피해",
+    "heal": "물약 회복량",
 }
 SKILL_NAMES = {
     "combo_slash": "연속 베기",

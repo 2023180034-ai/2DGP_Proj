@@ -21,25 +21,30 @@ WINDOW_POS = (game_framework.SCREEN_WIDTH // 2, game_framework.SCREEN_HEIGHT // 
 
 
 # ---------------- 강화 비용 (임시) ----------------
-BOMB_MAX_COSTS = (1000, 3000)      # 폭탄 개수 1->2, 2->3
-HP_COST_STEP = 300                 # 체력: 300 x (현재 레벨 + 1) -> 20레벨(최대 500)까지 누적 63,000
-ATK_COST_STEP = 200                # 공격력: 200 x (현재 레벨 + 1) -> 10레벨 11,000 / 20레벨 42,000
+BOMB_MAX_COSTS = (2000, 5000)      # 폭탄 개수 1->2, 2->3
+# 나머지: 한 단계 비용 x (현재 레벨 + 1) 골드 -> 레벨 L까지 누적 = 한 단계 x L(L+1)/2 (밸런스 문서 1장)
+COST_STEPS = {
+    'hp': 300,          # 20레벨(500)까지 63,000
+    'atk': 200,         # 최대 없음 (10레벨 11,000 / 20레벨 42,000)
+    'atk_speed': 300,   # 10레벨(4.0회/초)까지 16,500 - 초당 피해에 곱해져서 비쌈
+    'stamina': 100,     # 10레벨(150)까지 5,500
+    'move_speed': 150,  # 10레벨(10)까지 8,250
+    'gold_rate': 400,   # 10레벨(2.0배)까지 22,000 - 골드를 늘려 주므로 비쌈
+    'dash_cd': 200,     # 10레벨(2초)까지 11,000
+    'bomb_dmg': 200,    # 10레벨(1,300)까지 11,000
+    'heal': 150,        # 10레벨(150)까지 8,250
+}
 
 
 def upgrade_cost(key, level):
-    """level -> level+1 로 올리는 데 드는 골드.
-    폭탄 개수는 1000, 3000, 체력은 300 x (현재 레벨 + 1), 공격력은 200 x (현재 레벨 + 1), 나머지는 100 x (현재 레벨 + 1) (임시)"""
+    """level -> level+1 로 올리는 데 드는 골드 (폭탄 개수는 2,000 / 5,000, 나머지는 COST_STEPS x (현재 레벨 + 1))."""
     if key == 'bomb_max':
         return BOMB_MAX_COSTS[min(level, len(BOMB_MAX_COSTS) - 1)]
-    if key == 'hp':
-        return HP_COST_STEP * (level + 1)
-    if key == 'atk':
-        return ATK_COST_STEP * (level + 1)
-    return 100 * (level + 1)
+    return COST_STEPS.get(key, 100) * (level + 1)
 
 
 # ---------------- 창 그림 안 배치 (창 왼쪽 위 기준 px) ----------------
-WIN_W, WIN_H = 760, 698            # 7번째 줄(폭탄 개수)을 끼워 넣어 58px 늘어남
+WIN_W, WIN_H = 760, 872            # 7번째 줄(폭탄 개수) + 8~10번째 줄(대쉬 쿨타임·폭탄 피해·물약 회복량)을 끼워 넣어 늘어남 (sprites/ui/make_stat_rows.py)
 ROW0, ROW_H = 168, 58              # 첫 줄 가운데 y, 줄 간격
 ROW_LEFT = 24                      # 선택 표시(712x52) 왼쪽 x
 ROW_W = 712                        # 줄 폭 (마우스 판정)
@@ -48,7 +53,7 @@ CUR_RIGHT = 430                    # 현재 값 오른쪽 끝 x
 NEXT_RIGHT = 566                   # 강화 후 값 오른쪽 끝 x
 MAX_X = 494                        # MAX 표시 왼쪽 x (강화 후 + 비용 칸을 덮음)
 COST_RIGHT = 728                   # 비용 오른쪽 끝 x
-GOLD_Y = 614                       # 보유 골드 줄 가운데 y
+GOLD_Y = 788                       # 보유 골드 줄 가운데 y
 
 GLYPHS = '0123456789.,'
 GW, GH = 22, 32
