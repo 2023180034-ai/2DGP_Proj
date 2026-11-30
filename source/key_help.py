@@ -1,4 +1,4 @@
-"""F1: 개발용 키 설명 창 (메인 화면·게임 중 어디서나 F1로 열고 닫음)
+"""F1: 개발용 키 설명 창 (메인 화면·게임 중 어디서나 F1로 열고 닫음, 설정의 디버그 모드를 켜야만)
 
 지금 화면에서 쓸 수 없는 키는 흐리게 + 어디서 쓰는지 표시.
 """
@@ -6,6 +6,7 @@ import pico2d
 import pico2d.pico2d as pico2d_core
 
 import game_framework
+import settings
 
 FONT = r"C:\Windows\Fonts\malgunbd.ttf"
 TITLE_SIZE, ROW_SIZE = 34, 26
@@ -45,7 +46,10 @@ class KeyHelp:
         self.small = pico2d.load_font(FONT, 20)
 
     def handle_event(self, event):
-        """F1이면 열고 닫고 True."""
+        """F1이면 열고 닫고 True. 디버그 모드가 꺼져 있으면 열리지 않음."""
+        if not settings.debug_mode():
+            self.visible = False
+            return False
         if event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_F1:
             self.visible = not self.visible
             return True

@@ -1,13 +1,15 @@
 """게임 설정 (화면·소리) 저장과 적용
 
 파일: 프로젝트 폴더/saves/settings.json (저장 파일과 같이 .gitignore로 커밋에서 빠짐)
-    {"fullscreen": false, "resolution": [1280, 720], "master": 100, "music": 100, "sfx": 100}
+    {"fullscreen": false, "resolution": [1280, 720], "master": 100, "music": 100, "sfx": 100, "debug": false}
 - resolution: 창 모드일 때 창 크기. 게임 화면은 늘 1920x1080 기준으로 그리고 창 크기에 맞춰 늘이고 줄임
 - master / music / sfx: 0~100 (sound.py의 전체·배경음·효과음(일반 효과음) 볼륨)
+- debug: 디버그 모드. 켜야만 개발용 키(F1~F7, M, 1·2·3)가 동작
 
     settings.apply_saved()      # 게임을 켤 때 (저장된 설정이 없으면 화면은 그대로 둠)
     settings.current()          # 지금 적용된 설정 (dict 복사본)
     settings.apply_and_save(d)  # 설정 창 '적용'
+    settings.debug_mode()       # 디버그 모드가 켜져 있는지
 """
 import json
 from pathlib import Path
@@ -24,6 +26,7 @@ DEFAULTS = {
     "master": 100,
     "music": 100,
     "sfx": 100,
+    "debug": False,
 }
 
 _current = dict(DEFAULTS)
@@ -33,6 +36,7 @@ def _clean(data):
     result = dict(DEFAULTS)
     if isinstance(data, dict):
         result["fullscreen"] = bool(data.get("fullscreen", result["fullscreen"]))
+        result["debug"] = bool(data.get("debug", result["debug"]))
         resolution = data.get("resolution")
         if isinstance(resolution, (list, tuple)) and tuple(resolution) in RESOLUTIONS:
             result["resolution"] = list(resolution)
@@ -58,6 +62,11 @@ def save(data):
     with open(temporary, "w", encoding="utf-8") as file:
         json.dump(_clean(data), file, ensure_ascii=False, indent=2)
     temporary.replace(SETTINGS_PATH)
+
+
+def debug_mode():
+    """디버그 모드: 켜져 있어야 개발용 키(F1~F7, M, 1·2·3)를 쓸 수 있음."""
+    return _current["debug"]
 
 
 def current():

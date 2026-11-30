@@ -32,6 +32,7 @@ from collision import push_circle_out_of_box, push_circle_out_of_circle
 import direction as dirs
 import game_framework
 import save_data
+import settings
 import sound
 from game_over import GameOverUI
 from gold_display import GoldDisplay
@@ -394,22 +395,23 @@ class IngameMode(game_framework.Mode):
     def handle_event(self, event):
         if event.type == pico2d.SDL_KEYUP:
             self.held_map_keys.discard(event.key)
+        debug = settings.debug_mode()   # 개발용 키(F1~F7, M, 1·2·3)는 설정의 디버그 모드를 켜야만
         if not self.demo and self.key_help.handle_event(event):
             pass                        # F1: 개발용 키 설명 열기/닫기
-        elif event.type == pico2d.SDL_KEYDOWN and event.key == CHEAT_GOLD_KEY:
+        elif debug and event.type == pico2d.SDL_KEYDOWN and event.key == CHEAT_GOLD_KEY:
             self.add_cheat_gold()
-        elif event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_F7:
+        elif debug and event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_F7:
             if not self.demo:               # 개발용: 보스 재화 1개씩
                 for key in ps.MATERIALS:
                     self.materials[key] += 1
                 self.save_game()
-        elif event.type == pico2d.SDL_KEYDOWN and event.key == PHASE2_TEST_KEY:
+        elif debug and event.type == pico2d.SDL_KEYDOWN and event.key == PHASE2_TEST_KEY:
             self._set_boss_near_phase2()
-        elif event.type == pico2d.SDL_KEYDOWN and event.key == LOW_HP_TEST_KEY:
+        elif debug and event.type == pico2d.SDL_KEYDOWN and event.key == LOW_HP_TEST_KEY:
             boss = self.boss or self.boss2 or self.boss3
             if not self.demo and boss is not None and not boss.is_dead:
                 boss.hp = min(boss.hp, LOW_HP_TEST_VALUE)   # 이미 100보다 적으면 그대로
-        elif event.type == pico2d.SDL_KEYDOWN and event.key == GOD_MODE_KEY:
+        elif debug and event.type == pico2d.SDL_KEYDOWN and event.key == GOD_MODE_KEY:
             if not self.demo:
                 self.god_mode = not self.god_mode
                 self.player.god_mode = self.god_mode
@@ -419,11 +421,11 @@ class IngameMode(game_framework.Mode):
             game_framework.push_mode(StatusMode(self))
         elif self.game_over.active:
             self._handle_game_over_event(event)
-        elif event.type == pico2d.SDL_KEYDOWN and event.key in MAP_KEYS:
+        elif debug and event.type == pico2d.SDL_KEYDOWN and event.key in MAP_KEYS:
             if event.key not in self.held_map_keys:
                 self.held_map_keys.add(event.key)
                 self.reset_map(MAP_KEYS[event.key])
-        elif event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_m:
+        elif debug and event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_m:
             game_framework.push_mode(MapSelectMode(self))
         elif self.intro is not None and event.type != pico2d.SDL_KEYUP:
             pass                        # 보스 등장 연출 중엔 조작 없음 (키를 뗀 것만 받아서 눌린 채로 남지 않게)
@@ -502,6 +504,9 @@ class IngameMode(game_framework.Mode):
         sound.resume_all()
 
     def update(self, delta_time):
+        if self.god_mode and not settings.debug_mode():
+            self.god_mode = False       # 설정에서 디버그 모드를 끄면 무적 모드도 꺼짐
+            self.player.god_mode = False
         if self.game_over.active:
             # 사망 화면 동안 게임은 멈추고, 사망 화면과 골드 표시만 움직인다.
             if self.death_music_wait is not None:

@@ -9,6 +9,7 @@ import pico2d
 import pico2d.pico2d as pico2d_core
 
 import game_framework
+import settings
 import sound
 from ingame_mode import IngameMode
 from key_help import KeyHelp
@@ -94,7 +95,7 @@ class TitleMode(game_framework.Mode):
                 self.choose(BUTTONS[self.selected][0])
             elif event.key == pico2d.SDLK_ESCAPE:
                 game_framework.quit()
-            elif event.key == pico2d.SDLK_F2:
+            elif event.key == pico2d.SDLK_F2 and settings.debug_mode():
                 sound.click()
                 game_framework.push_mode(SoundTestMode())   # 사운드 테스트 룸 (메뉴에는 없는 개발용)
         elif event.type in (pico2d.SDL_MOUSEMOTION, pico2d.SDL_MOUSEBUTTONDOWN):

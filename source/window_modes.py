@@ -7,6 +7,7 @@ import pico2d
 
 import game_framework
 import player_skills as ps
+import settings
 import sound
 from confirm_dialog import BOLD_FONT, GOLD, WHITE, ConfirmDialog, draw_box, inside, text_width
 from upgrade_window import WIN_H, WINDOW_POS
@@ -121,10 +122,11 @@ class UpgradeMode(game_framework.Mode):
                 self.tab = hover                # 탭 누르기
                 self.enter_held = None
                 return
-        if event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_F3:
+        debug = settings.debug_mode()   # 개발용 키는 디버그 모드에서만
+        if debug and event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_F3:
             ingame.add_cheat_gold()     # 개발용: 골드 10만 추가
             return
-        if event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_F7:
+        if debug and event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_F7:
             for key in ps.MATERIALS:    # 개발용: 보스 재화 1개씩
                 ingame.materials[key] += 1
             ingame.save_game()
